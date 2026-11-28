@@ -1,0 +1,31 @@
+# Quartus outputs & temporary databases
+quartus/output_files/
+quartus/db/
+quartus/incremental_db/
+quartus/greybox_tmp/
+quartus/*.qws
+quartus/*.done
+quartus/*.rpt
+quartus/*.smsg
+quartus/*.summary
+quartus/*.jdi
+quartus/*.pin
+quartus/*.sof
+quartus/*.rbf
+quartus/*.sld
+quartus/build_id.v
+
+# Verilator / simulation artifacts
+sim/obj_dir/
+sim/build/
+*.vcd
+*.fst
+*.o
+*.d
+
+# Packaging & local artifacts
+dist/
+*.zip
+__pycache__/
+*.pyc
+.DS_Store

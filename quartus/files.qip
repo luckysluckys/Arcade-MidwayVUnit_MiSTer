@@ -1,0 +1,96 @@
+# gm1 core-owned fileset. The QSF sources stock sys/sys.tcl -> sys/sys.qip (framework, read-only), then this files.qip.
+# Paths are computed from this file's location so it builds from the snapshot prepare.sh assembles:
+#   quartus/            this directory (emu wrapper, SDC, QSF, build identity, framework sys/)
+#   rtl/gm1/            gm1_loader, gm1_sdram, gm1_board, gm1_engine, gm1_core
+#   rtl/c31/            the C31 core (G1/G2-gated fit form) with mem/, mem/sdram/ and periph/
+#   rtl/vunit, rtl/memory, rtl/integration, rtl/video, rtl/presentation, rtl/platform   V-unit video and DDR plumbing
+#   rtl/dcs_fabric/     the fabric DCS subsystem
+#   rtl/bw1/            cabinet-proven bw1 PLL and HDMI status screen
+set gm1_quartus_root [file normalize [file dirname [info script]]]
+set gm1_root         [file normalize [file join $gm1_quartus_root ..]]
+set_global_assignment -name SEARCH_PATH $gm1_quartus_root
+set_global_assignment -name SEARCH_PATH [file join $gm1_root rtl/c31]
+
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_quartus_root gm1_emu.sv]
+
+# core-owned PLL assignments (as bw1: donor Q17 compensation/reset/bandwidth intent)
+set_instance_assignment -name PLL_COMPENSATION_MODE DIRECT -to "*bw1_pll_i*|altera_pll:altera_pll_i*|*"
+set_instance_assignment -name PLL_AUTO_RESET ON            -to "*bw1_pll_i*|altera_pll:altera_pll_i*|*"
+set_instance_assignment -name PLL_BANDWIDTH_PRESET AUTO    -to "*bw1_pll_i*|altera_pll:altera_pll_i*|*"
+
+set_global_assignment -name SDC_FILE [file join $gm1_quartus_root gm1.sdc]
+
+# bw1 platform files (cabinet-proven)
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/bw1/bw1_pll.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/bw1/bw1_hdmi_status.sv]
+
+# DDRAM mux + adapter
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/platform/avalon_shared_mux.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/platform/mister_ddram_adapter.sv]
+
+# fabric DCS subsystem
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/dcs_fabric/dcs_mem.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/dcs_fabric/adsp2105_packed.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/dcs_fabric/dcs_host_fifo.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/dcs_fabric/cusa_dcs2k_packed.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/dcs_fabric/cusa_dcs_fifo.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/dcs_fabric/cusa_dcs_rom_loader.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/dcs_fabric/cusa_dcs_ddr_agent.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/dcs_fabric/cusa_dcs_subsystem.sv]
+
+# C31 CPU, memory tier, peripherals
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/c31_ea.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/c31_shift.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/c31_mpyi.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/c31_cond.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/c31_addsubf.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/c31_mpyf.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/c31_negf.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/c31_absf.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/c31_rnd.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/c31_norm.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/c31_fconv.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/c31_int2float.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/c31_float2int.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/c31_core.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/mem/c31_page_cache.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/mem/c31_memory_p3.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/mem/c31_bus_adapter.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/mem/c31_memory.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/mem/c31_memory_fp.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/mem/sdram/c31_sdram_burst.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/mem/sdram/c31_sdram_backing.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/periph/c31_peripherals.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/periph/c31_pacer.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/c31/periph/c31_guest_gate.sv]
+
+# V-unit video board, renderer, DDR arbiter, palette cache, board I/O, presentation
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/vunit/vunit_flat_raster.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/vunit/vunit_raster.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/vunit/vunit_core.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/vunit/vunit_cpu_memory.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/vunit/vunit_board.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/memory/vunit_memory_arbiter.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/integration/vunit_board_io.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/video/cusa_video_ce.sv]
+# r12: vunit_scanout, vunit_palette_cache, vunit_presentation and vunit_surface_scanout are replaced by
+# rtl/gm1/gm1_palette_ram.sv and rtl/gm1/gm1_fb_present.sv (direct framebuffer presentation)
+
+# gm1 master core
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_loader.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_sdram.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_board.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_palette_ram.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_engine.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_fb_present.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_hdmi_status.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_status_mirror.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_wheel_mailbox.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_tl084_lpf.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_rumble.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_dedither.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_cmos_shadow.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_wheel_motor.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_pic2.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_family_io.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_core.sv]

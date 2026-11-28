@@ -1,0 +1,191 @@
+{
+ "result": "PASS",
+ "checks": {
+  "1_conf_str": {
+   "ok": true,
+   "literals": [
+    "CruisinUSA;;",
+    "-;",
+    "O2,Send ENTER,Off,On;",
+    "T8,Save NVRAM;",
+    "O3,Sound filter,Arcade,Off;",
+    "O67,Dither,MAME,Soft,Dark,Raw;",
+    "O45,Rumble,High,Medium,Low,Off;",
+    "OA,D-pad Test/Service/Volume,On,Off;",
+    "OBC,Pedals,Buttons,Right stick Y split,Right stick X gas/Y brake,Right stick X/Y inverted;",
+    "ODE,Analog source,USB,DE10 ADC wheel+pedals,DE10 ADC wheel only;",
+    "OF,SNAC,Off,Cab switches;",
+    "OG,SNAC motor,Off,On;",
+    "-;",
+    "J1,Gas,Brake,Shift Up,Shift Down,View 1,View 2,View 3,Radio,Coin,Start,Test,Service,Volume Up,Volume Down,Nitro;",
+    "jn,None,None,R,L,Y,X,A,B,Select,Start;",
+    "V,gm1-master-r30"
+   ],
+   "missing_semicolon": []
+  },
+  "2_qip_files_exist": {
+   "ok": true,
+   "files": 63,
+   "absent": []
+  },
+  "3_snapshot_identity": {
+   "ok": true,
+   "files": 77,
+   "differ": [],
+   "checked_via_prepare_record": [
+    "quartus/gm1.qsf"
+   ]
+  },
+  "4_no_test_define_reaches_synthesis": {
+   "ok": true,
+   "leaks": [],
+   "diag_variant": false
+  },
+  "5_gates_cover_sources": {
+   "ok": true,
+   "gates": {
+    "G1": {
+     "ok": true,
+     "receipt": "D:\\deck\\fpga\\cruisinusa\\build\\c31-core-20260925T054705843402Z\\receipt.json",
+     "mismatch": []
+    },
+    "G1I_irq_latch": {
+     "ok": true,
+     "receipt": "D:\\deck\\fpga\\cruisinusa\\build\\c31-irq-20260925T053410279178Z\\receipt.json",
+     "mismatch": []
+    },
+    "FBP_present": {
+     "ok": true,
+     "receipt": "D:\\deck\\fpga\\cruisinusa\\build\\gm1-fbp-20260925T001934881799Z\\receipt.json",
+     "mismatch": []
+    },
+    "G2": {
+     "ok": true,
+     "receipt": "D:\\deck\\fpga\\cruisinusa\\build\\c31-g2-20260925T054150701586Z\\receipt.json",
+     "mismatch": []
+    },
+    "MEM_P3": {
+     "ok": true,
+     "receipt": "D:\\deck\\fpga\\cruisinusa\\build\\c31-refill-20260922T234729465479Z\\receipt.json",
+     "mismatch": [],
+     "gate": "real_controller_ordering_v3",
+     "legacy": {
+      "ok": false,
+      "receipt": "D:\\deck\\fpga\\cruisinusa\\build\\c31-memp3-20260919T175754269898Z\\receipt.json",
+      "mismatch": [
+       "bandwidth/a1d/rtl/mem_p3/c31_memory.sv",
+       "bandwidth/a1d/rtl/mem_p3/c31_memory_p3.sv",
+       "bandwidth/a1d/rtl/mem_p3/c31_page_cache.sv"
+      ]
+     }
+    },
+    "C3_sdram": {
+     "ok": true,
+     "receipt": "D:\\deck\\fpga\\cruisinusa\\build\\c31-mem-20260915T204505238759Z\\receipt.json",
+     "mismatch": []
+    },
+    "DCS": {
+     "ok": true,
+     "mismatch": []
+    },
+    "LOOPS": {
+     "ok": true,
+     "receipt": "D:\\deck\\fpga\\cruisinusa\\build\\gm1-loops-20260926T175919108859Z\\receipt.json",
+     "covered": 59,
+     "mismatch": []
+    },
+    "CACHE_CONFIG": {
+     "ok": true,
+     "expected": [
+      128,
+      16
+     ],
+     "consistent": true,
+     "configs": {
+      "D:\\deck\\fpga\\cruisinusa\\build\\gm1-quartus-20260926T202644412138500Z\\source\\rtl\\gm1\\gm1_engine.sv": [
+       128,
+       16
+      ],
+      "D:\\deck\\fpga\\cruisinusa\\build\\gm1-quartus-20260926T202644412138500Z\\source\\rtl\\gm1\\gm1_board.sv": [
+       128,
+       16
+      ],
+      "D:\\deck\\fpga\\cruisinusa\\build\\gm1-quartus-20260926T202644412138500Z\\source\\rtl\\c31\\mem\\c31_memory_fp.sv": [
+       128,
+       16
+      ],
+      "D:\\deck\\fpga\\cruisinusa\\build\\gm1-quartus-20260926T202644412138500Z\\source\\rtl\\c31\\mem\\c31_memory_p3.sv": [
+       128,
+       16
+      ],
+      "D:\\deck\\fpga\\cruisinusa\\build\\gm1-quartus-20260926T202644412138500Z\\source\\rtl\\c31\\mem\\c31_memory.sv": [
+       128,
+       16
+      ],
+      "D:\\deck\\fpga\\cruisinusa\\tests\\c31\\g2\\tb_c31_g2.sv": [
+       128,
+       16
+      ]
+     }
+    }
+   }
+  },
+  "6_simulation": {
+   "ok": true,
+   "receipt": "D:\\deck\\fpga\\cruisinusa\\build\\gm1-sim-20260926T182803446639Z\\receipt.json",
+   "frames": 5,
+   "instructions": 2060994,
+   "engine_fault": false,
+   "source_mismatch": []
+  },
+  "7_mra_streams": {
+   "ok": true,
+   "indices": [
+    "1",
+    "2",
+    "3"
+   ],
+   "document_order": [
+    "3",
+    "1",
+    "2"
+   ],
+   "bytes": [
+    10485760,
+    4194304,
+    32768
+   ],
+   "crc32": [
+    "0x3d41eabf",
+    "0x692a64fa",
+    "0xd0bbad68"
+   ],
+   "seed_matches_bin": true,
+   "warnings": []
+  },
+  "8_sdc_scope": {
+   "ok": true,
+   "clock_creation_lines": [],
+   "generated": [
+    "create_generated_clock -name SDRAM_CLK \\"
+   ]
+  },
+  "9_fresh_build_id": {
+   "ok": true,
+   "build_id": "a9100001556c3b386ab82a8472cb4c26"
+  },
+  "10_synthesis_macro": {
+   "ok": true,
+   "defined_in_qsf": true,
+   "guard_count": 31
+  },
+  "11_status_mirror_variant": {
+   "ok": true,
+   "variant": "slim",
+   "core_selects_by_macro": true,
+   "receipt": "D:\\deck\\fpga\\cruisinusa\\build\\gm1-mailbox-20260925T033513637964Z\\receipt.json",
+   "mutants": 13,
+   "mismatch": []
+  }
+ }
+}
