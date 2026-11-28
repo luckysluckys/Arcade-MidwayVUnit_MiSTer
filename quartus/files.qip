@@ -93,4 +93,5 @@ set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_wheel_motor.sv]
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_pic2.sv]
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_family_io.sv]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_perf_hud.sv]
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $gm1_root rtl/gm1/gm1_core.sv]

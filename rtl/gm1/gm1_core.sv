@@ -74,6 +74,7 @@ module gm1_core #(
     input  wire [15:0] cabinet_in0, cabinet_in1, cabinet_switch2, cabinet_dips,
     input  wire [31:0] adc_channels,
     input  wire        show_status,
+    input  wire        perf_hud_en,        // On-Screen Performance HUD enable (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
     input  wire [1:0]  rumble_intensity,   // r21: 0 off, 1 low, 2 medium, 3 high
     input  wire [1:0]  dither_mode,        // r22: 0 MAME, 1 Soft, 2 Dark, 3 Raw (gm1_dedither.sv)
     output wire [15:0] rumble,             // r21: {large, small} for hps_io joystick_0_rumble
@@ -253,6 +254,7 @@ module gm1_core #(
     wire [79:0] irq_diag;                  // r10 status page 2 (gm1_board.sv)
     wire [95:0] render_diag;               // r11 status page 3 (gm1_board.sv)
     wire [255:0] perf_diag;                // 2026-09-23 race-speed counters (gm1_board.sv, status mirror words 11..14)
+    wire         hud_retire, hud_rbusy, hud_rwait, hud_texwait;
     wire         rumble_pos_we, rumble_mode_we;   // r21 rumble snoops
     wire         wheel_board_we;                  // r23 FFB: C31 write to 0x995000
     wire  [7:0]  wheel_motor; wire wheel_motor_we;
@@ -280,6 +282,7 @@ module gm1_core #(
         .vunit_fault(vunit_fault), .cpu_fault(cpu_fault), .cpu_pc(cpu_pc), .instructions(instructions),
         .guest_tick(guest_tick), .ext_unmapped_seen(ext_unmapped_seen), .int0_seen(int0_seen),
         .display_page(game_display_page), .irq_diag(irq_diag), .render_diag(render_diag), .perf_diag(perf_diag),
+        .hud_retire(hud_retire), .hud_rbusy(hud_rbusy), .hud_rwait(hud_rwait), .hud_texwait(hud_texwait),
         .rumble_pos_we(rumble_pos_we), .rumble_mode_we(rumble_mode_we), .wheel_board_we(wheel_board_we), .rumble_data(rumble_data),
         .game(game), .mister_rtc(mister_rtc), .cmos_alt_addr(cmos_alt_addr), .cmos_alt_q(cmos_alt_q)
     );
@@ -454,10 +457,25 @@ module gm1_core #(
     end
     // 2026-09-23 r22: smart de-dither of the 50% black mesh panels (gm1_dedither.sv, gate
     // bandwidth/gm1/dither/check_dedither.py). Output = presentation stream delayed two ce; RAW = pixel-exact.
+    wire        ded_de, ded_hs, ded_vs;
+    wire [7:0]  ded_r, ded_g, ded_b;
     assign vga_ce = pres_ce;
     gm1_dedither u_dedither (.clk(clk), .ce(pres_ce), .mode(dither_mode),
         .de_i(pres_de), .hs_i(pres_hs), .vs_i(pres_vs), .r_i(pres_r), .g_i(pres_g), .b_i(pres_b),
-        .de_o(vga_de), .hs_o(vga_hs), .vs_o(vga_vs), .r_o(vga_r), .g_o(vga_g), .b_o(vga_b));
+        .de_o(ded_de), .hs_o(ded_hs), .vs_o(ded_vs), .r_o(ded_r), .g_o(ded_g), .b_o(ded_b));
+
+    // On-Screen Performance HUD (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ): lightweight 2-line overlay at top-left
+    wire hud_mux_stall = (cr[ENGINE] || cw[ENGINE]) && cwait[ENGINE];
+    gm1_perf_hud u_perf_hud (
+        .clk(clk), .reset(game_reset), .enable(perf_hud_en),
+        .display_page(game_display_page), .cpu_retire(hud_retire),
+        .rbusy_lvl(hud_rbusy), .rwait_lvl(hud_rwait),
+        .mux_stall_lvl(hud_mux_stall), .tex_wait_lvl(hud_texwait),
+        .ce_i(pres_ce), .de_i(ded_de), .hs_i(ded_hs), .vs_i(ded_vs),
+        .r_i(ded_r), .g_i(ded_g), .b_i(ded_b),
+        .de_o(vga_de), .hs_o(vga_hs), .vs_o(vga_vs),
+        .r_o(vga_r), .g_o(vga_g), .b_o(vga_b)
+    );
     assign fault  = mux_fault_seen || !cpu_ok || !video_ok || unimpl_seen || sd_map_fault;
     assign wheel_motor_o = wheel_motor; assign wheel_motor_we_o = wheel_motor_we;   // r30 SNAC motor
 

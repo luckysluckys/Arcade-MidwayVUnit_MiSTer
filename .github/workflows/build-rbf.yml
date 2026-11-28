@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       seed:
-        description: 'Quartus Fitter Seed (default 14)'
+        description: 'Quartus Fitter Seed (default auto-retry starting from 1)'
         required: false
-        default: '14'
+        default: '1'
       version:
-        description: 'Έκδοση πακέτου (π.χ. v0.0.1-baseline)'
+        description: 'Έκδοση πακέτου (π.χ. v0.1.0)'
         required: false
-        default: 'v0.0.1-baseline'
+        default: 'v0.1.0'
   push:
     branches:
       - main
@@ -31,21 +31,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set Fitter Seed & Build Identity
+      - name: Prepare Build Identity & Parallelism
         run: |
-          SEED="${{ github.event.inputs.seed || '14' }}"
-          sed -i "s/^set_global_assignment -name SEED .*/set_global_assignment -name SEED ${SEED}/" quartus/gm1.qsf
-          echo "Fitter SEED set to ${SEED}"
+          sed -i "s/^set_global_assignment -name NUM_PARALLEL_PROCESSORS .*/set_global_assignment -name NUM_PARALLEL_PROCESSORS 4/" quartus/gm1.qsf
           STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
           SHA_SHORT="$(git rev-parse --short=8 HEAD)"
-          printf '// gm1 cloud build id for %s (%s)\n`define CUSA_ENGINEERING_BUILD_ID 128'\''ha9100001%08x%s%08x\n' \
-            "$STAMP" "$SHA_SHORT" "$(date -u +%s)" "$SHA_SHORT" "$SEED" > quartus/cusa_build_identity.svh
+          printf '// gm1 cloud build id for %s (%s)\n`define CUSA_ENGINEERING_BUILD_ID 128'\''ha9100001%08x%s00000001\n' \
+            "$STAMP" "$SHA_SHORT" "$(date -u +%s)" "$SHA_SHORT" > quartus/cusa_build_identity.svh
           cat quartus/cusa_build_identity.svh
 
       - name: Compile Midway V-Unit (gm1) in Quartus 17.0.2 container
         run: |
           mkdir -p quartus/output_files
-          docker run --rm -v "$PWD:/work" -w /work/quartus theypsilon/quartus-lite-c5:17.0.2.docker0 bash -lc '
+          FIRST_SEED="${{ github.event.inputs.seed || '1' }}"
+          docker run --rm -e FIRST_SEED="$FIRST_SEED" -v "$PWD:/work" -w /work/quartus theypsilon/quartus-lite-c5:17.0.2.docker0 bash -lc '
             set -euo pipefail
             QBIN=""
             for d in /opt/intelFPGA_lite/17.0/quartus/bin /opt/intelFPGA_lite/quartus/bin /opt/altera/17.0/quartus/bin /usr/local/bin; do
@@ -55,7 +54,25 @@ jobs:
             echo "Using Quartus at: $QBIN"
             "$QBIN/quartus_sh" -t sys/build_id.tcl x gm1 gm1
             "$QBIN/quartus_map" gm1 2>&1 | tee output_files/map.log
-            "$QBIN/quartus_fit" gm1 2>&1 | tee output_files/fit.log
+
+            FIT_OK=0
+            for S in "$FIRST_SEED" 2 3 7 11 14; do
+              echo "=== Trying Quartus Fitter with SEED=$S ==="
+              sed -i "s/^set_global_assignment -name SEED .*/set_global_assignment -name SEED ${S}/" gm1.qsf
+              if "$QBIN/quartus_fit" gm1 2>&1 | tee output_files/fit.log; then
+                echo "FITTER SUCCEEDED WITH SEED=$S"
+                echo "$S" > output_files/winning_seed.txt
+                FIT_OK=1
+                break
+              else
+                echo "Fitter failed with SEED=$S, retrying next seed..."
+              fi
+            done
+            if [ "$FIT_OK" -ne 1 ]; then
+              echo "ERROR: All fitter seeds failed!"
+              exit 3
+            fi
+
             "$QBIN/quartus_sta" gm1 2>&1 | tee output_files/sta.log
             "$QBIN/quartus_sta" -t sdram_io_report.tcl 2>&1 | tee output_files/sdram_io.log || true
             "$QBIN/quartus_sta" -t timing_paths.tcl 2>&1 | tee output_files/timing_paths.log || true
@@ -69,6 +86,9 @@ jobs:
           python3 quartus/sta_audit_gm1.py quartus > quartus/output_files/sta_audit_stdout.txt 2>&1
           AUDIT_RC=$?
           set -e
+
+          echo "### Winning Fitter Seed" >> "$GITHUB_STEP_SUMMARY"
+          cat quartus/output_files/winning_seed.txt >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "N/A" >> "$GITHUB_STEP_SUMMARY"
 
           echo "### Resource Usage (gm1.fit.summary)" >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
@@ -86,22 +106,17 @@ jobs:
           cat quartus/output_files/sta_audit.json >> "$GITHUB_STEP_SUMMARY" || cat quartus/output_files/sta_audit_stdout.txt >> "$GITHUB_STEP_SUMMARY" || true
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
-          echo "### Errors / Warnings Check" >> "$GITHUB_STEP_SUMMARY"
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-          grep -E "Error \(|Critical Warning" quartus/output_files/map.log quartus/output_files/fit.log quartus/output_files/sta.log 2>/dev/null | tail -n 40 >> "$GITHUB_STEP_SUMMARY" || true
-          echo '```' >> "$GITHUB_STEP_SUMMARY"
-
       - name: Package RBF, MRA, Docs and Reports
         if: success()
         run: |
           DATE="$(date -u +%Y%m%d)"
-          VER="${{ github.event.inputs.version || 'v0.0.1-baseline' }}"
+          VER="${{ github.event.inputs.version || 'v0.1.0' }}"
           PKG="MidwayVUnit-MiSTer-${VER}"
           mkdir -p "dist/${PKG}/_Arcade/cores" "dist/${PKG}/reports"
           cp quartus/output_files/gm1.rbf "dist/${PKG}/_Arcade/cores/midway_vunit_${DATE}.rbf"
           cp releases/*.mra "dist/${PKG}/_Arcade/"
           cp CHANGELOG.md apofaseis.md "dist/${PKG}/"
-          for f in gm1.fit.summary gm1.sta.summary sta_audit.json sdram_io_timing.txt timing_paths.txt; do
+          for f in gm1.fit.summary gm1.sta.summary sta_audit.json sdram_io_timing.txt timing_paths.txt winning_seed.txt; do
             if [ -f "quartus/output_files/$f" ]; then
               cp "quartus/output_files/$f" "dist/${PKG}/reports/"
             fi

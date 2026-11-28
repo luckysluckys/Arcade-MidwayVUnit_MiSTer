@@ -15,8 +15,8 @@ module gm1_engine #(
     parameter integer REGISTER_VIEW=0,
     parameter integer FRAMEBUFFER_CACHE=1,
     parameter integer TEXTURE_CACHE=1,
-    parameter integer TEXTURE_CACHE_BEATS=4,
-    parameter integer TEXTURE_CACHE_LINES=1024,
+    parameter integer TEXTURE_CACHE_BEATS=8,
+    parameter integer TEXTURE_CACHE_LINES=512,
     parameter integer TEXTURE_FAST_HIT=1,
     parameter integer FRAME_WRITE_COALESCE=1,
     parameter integer TEXTURE_HIT_UNDER_MISS=1,
@@ -74,6 +74,7 @@ module gm1_engine #(
     output wire [79:0] irq_diag,                    // r10 status page 2 (gm1_board.sv)
     output wire [95:0] render_diag,                 // r11 status page 3 (gm1_board.sv)
     output wire [255:0] perf_diag,                  // 2026-09-23 race-speed counters (gm1_board.sv, status mirror 11..14)
+    output wire        hud_retire, hud_rbusy, hud_rwait, hud_texwait, // live 1-bit HUD pulses/levels
     output wire        rumble_pos_we, rumble_mode_we,   // r21 rumble snoops (gm1_board.sv)
     output wire        wheel_board_we,                  // r23 FFB wheel board write (gm1_board.sv)
     input  wire [1:0]  game,                            // r24 family core (gm1_family_io.sv)
@@ -86,11 +87,11 @@ module gm1_engine #(
     wire guest_memory_wait, guest_fb_offer, guest_tex_offer;
     wire memory_physical_wait, memory_halted, memory_credit;
     wire palette_cache_initialized;
-    // r12: the native scanout (vunit_scanout) and its guest-time pause are gone -- the display reads the framebuffer on
-    // real time (gm1_fb_present) and nothing on the video path stops guest time any more.
-    wire board_guest_run = guest_run_enable && memory_configured && !memory_physical_wait &&
+    // Optimization (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ): do not stall CPU V-unit FIFO/IO accesses on
+    // renderer DDR3 framebuffer writes (vunit_cpu_memory already handshakes via cpu_mem_req_ready).
+    wire board_guest_run = guest_run_enable && memory_configured &&
                            palette_cache_initialized && !halted;
-    wire bus_run_enable  = memory_configured && palette_cache_initialized && !memory_physical_wait && !halted;
+    wire bus_run_enable  = memory_configured && palette_cache_initialized && !halted;
     assign halted = memory_halted || vunit_fault != 0;
 
     wire fb_valid, fb_ready;
@@ -195,6 +196,7 @@ module gm1_engine #(
         .dcs_latch_we(dcs_latch_we), .dcs_latch_data(dcs_latch_data), .dcs_run(dcs_run),
         .cpu_fault(cpu_fault), .cpu_pc(cpu_pc), .instructions(instructions),
         .ext_unmapped_seen(ext_unmapped_seen), .int0_seen(int0_seen), .irq_diag(irq_diag), .render_diag(render_diag), .perf_diag(perf_diag),
+        .hud_retire(hud_retire), .hud_rbusy(hud_rbusy), .hud_rwait(hud_rwait), .hud_texwait(hud_texwait),
         .rumble_pos_we(rumble_pos_we), .rumble_mode_we(rumble_mode_we), .wheel_board_we(wheel_board_we), .rumble_data(rumble_data),
         .game(game), .mister_rtc(mister_rtc), .cmos_alt_addr(cmos_alt_addr), .cmos_alt_q(cmos_alt_q)
     );

@@ -11,6 +11,7 @@ set_global_assignment -name MIN_CORE_JUNCTION_TEMP -40
 set_global_assignment -name MAX_CORE_JUNCTION_TEMP 100
 set_global_assignment -name TIMEQUEST_MULTICORNER_ANALYSIS ON
 set_global_assignment -name OPTIMIZATION_MODE "HIGH PERFORMANCE EFFORT"
+set_global_assignment -name FITTER_AGGRESSIVE_ROUTABILITY_OPTIMIZATION ALWAYS
 # SEED 2: seed 1 fitted r3 with two slow-corner setup misses on the framework's HDMI PLL domain
 # (-0.196 ns at 100C, -0.245 ns at -40C; build gm1-quartus-20260916T035123559074800Z). Nothing in
 # that domain changed -- the r3 diagnostics added ~375 ALM and crowded the fitter. Reseed rather
@@ -325,8 +326,6 @@ set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to SDIO_DAT[*]
 set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to SD_SPI*
 set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to USER_IO[*]
 set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to VGA_EN
-set_global_assignment -name SEARCH_PATH "D:/deck/fpga/cruisinusa/build/gm1-quartus-20260926T202644412138500Z/source/quartus"
-set_global_assignment -name SEARCH_PATH "D:/deck/fpga/cruisinusa/build/gm1-quartus-20260926T202644412138500Z/source/rtl/c31"
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/dcs_fabric/dcs_host_fifo.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/gm1/gm1_status_mirror.sv
 set_global_assignment -name SYSTEMVERILOG_FILE ../rtl/gm1/gm1_wheel_mailbox.sv

@@ -33,14 +33,14 @@ module emu (
         "ODE,Analog source,USB,DE10 ADC wheel+pedals,DE10 ADC wheel only;",
         "OF,SNAC,Off,Cab switches;",
         "OG,SNAC motor,Off,On;",
+        "OH,Perf HUD,On,Off;",
         "-;",
         // r29: APPEND ONLY -- saved pad maps are positional. Test, Service, Volume Up / Down and Nitro (Off Road) added
         // after Start so every existing map keeps its meaning.
         "J1,Gas,Brake,Shift Up,Shift Down,View 1,View 2,View 3,Radio,Coin,Start,Test,Service,Volume Up,Volume Down,Nitro;",
         "jn,None,None,R,L,Y,X,A,B,Select,Start;",   // r25 default pad map (see the controls block)
-        // Bump this on EVERY revision. It read gm1-master-r2 on r3 and r4, which cost time
-        // identifying what was actually running on the cabinet (see the 2026-09-16 handoff).
-        "V,gm1-master-r30"
+        // Bump this on EVERY revision.
+        "V,vunit-pavlidis-v0.1.0"
     };
     wire clk_sys, clk_sdram_pin, pll_locked;
     wire [15:0] rumble_core;                       // r21 gm1_rumble output (clk_sys domain)
@@ -195,7 +195,7 @@ module emu (
         .SDRAM_nCS(SDRAM_nCS),.SDRAM_nCAS(SDRAM_nCAS),.SDRAM_nRAS(SDRAM_nRAS),.SDRAM_nWE(SDRAM_nWE),.SDRAM_CKE(SDRAM_CKE),
         .cabinet_in0(in0),.cabinet_in1(in1),.cabinet_switch2(16'h0008),.cabinet_dips(dips),
         .adc_channels(adc_word),
-        .show_status(1'b0), .status_page(2'b00), .rumble_intensity(2'd3 - status[5:4]), .dither_mode(status[7:6]), .rumble(rumble_core), .wheel_motor_o(motor_byte), .wheel_motor_we_o(motor_we), .test_src_seen({test_btn_seen, osd_enter_seen}),
+        .show_status(1'b0), .perf_hud_en(!status[17]), .status_page(2'b00), .rumble_intensity(2'd3 - status[5:4]), .dither_mode(status[7:6]), .rumble(rumble_core), .wheel_motor_o(motor_byte), .wheel_motor_we_o(motor_we), .test_src_seen({test_btn_seen, osd_enter_seen}),
         .audio(dcs_audio),.audio_ce(dcs_audio_ce),
         .vga_ce(ce),.vga_de(de),.vga_hs(hs),.vga_vs(vs),.vga_r(r),.vga_g(g),.vga_b(b),.fault(fault),
         .loader_done(),.dcs_rom_loaded(),.game_running(),.instructions(),.cpu_pc(),.presented_frames());

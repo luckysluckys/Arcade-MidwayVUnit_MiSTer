@@ -1060,7 +1060,7 @@ module vunit_flat_raster #(
                     if (textured) begin
                         sp_u0 <= r_u; sp_v0 <= r_v; sp_u1 <= u_pred; sp_v1 <= v_pred; sp_texbase <= texbase;
                         sp_u2 <= u_pred + (r_u - pr_u); sp_v2 <= v_pred + (r_v - pr_v);   // two rows ahead
-                        sp_step <= r_dudx[31] ? -32'sd2097152 : 32'sd2097152;   // 32 texels in 16.16
+                        sp_step <= r_dudx[31] ? -32'sd4194304 : 32'sd4194304;   // 64 texels in 16.16 (matches 8-beat 64B texture cache line)
                         sp_pending <= have_prev ? 5'b01111 : 5'b10000;
                     end
                     pr_u <= r_u; pr_v <= r_v; have_prev <= textured;

@@ -124,6 +124,7 @@ module gm1_board #(
     // 2026-09-23 race-speed counters (status mirror words 11..14, see bandwidth/gm1/ladder/perf_counters.py):
     // {nframes_sum[31:0], frametime_last[31:0], iters[31:0], iters_ge3[31:0], rbusy_clk[63:0], render_wait_clk[63:0]}
     output wire [255:0] perf_diag,
+    output wire         hud_retire, hud_rbusy, hud_rwait, hud_texwait,
     // 2026-09-23 r21 rumble: C31 writes to WHEELPOS (0x00EA78) and _MODE (0x00C8F5) (WHEEL.ASM NUWHEEL, ROM word 0xAFF2)
     output wire         rumble_pos_we, rumble_mode_we,
     // r23 FFB wheels: C31 write to the wheel board 0x995000 (midvunit.cpp wheel_board_w; data = rumble_data)
@@ -280,7 +281,10 @@ module gm1_board #(
     wire [7:0]  render_attr;                   // r11 observation: {setup active, row buffered, span attribution}
     wire        vb_ready;
     wire [31:0] vb_rdata;
-    wire        vb_bus_ce = ext_valid && is_vunit && bus_run_enable && !render_hold && ext_sync;
+    // Optimization (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ): V-unit staging writes (0x600000) have no guest-time side effect
+    // until the commit trigger (0x980083), which still synchronizes via ext_sync.
+    wire        vb_sync   = ext_sync || (ext_write && (ext_addr == 24'h600000));
+    wire        vb_bus_ce = ext_valid && is_vunit && bus_run_enable && !render_hold && vb_sync;
 
     vunit_board #(.QUEUE_DEPTH(VUNIT_QUEUE_DEPTH), .WIDTH(WIDTH), .HEIGHT(HEIGHT),
                   .PRIVATE_TEXTURE_SERVICE(PRIVATE_TEXTURE_SERVICE), .FACTORED_CAPTURE_WAIT(0),
@@ -348,12 +352,13 @@ module gm1_board #(
     );
 
     // ================= ext response mux =================
-    // Stage 2: no non-memory access completes while guest time is still owed (c31_guest_gate ext_sync).
-    assign ext_ready = ext_sync && (fam_hit  ? fam_ready :
-                                    is_vunit ? vb_ready :
-                                    is_io    ? io_ready :
-                                    is_periph ? p_ready :
-                                    ext_valid);   // unmapped: complete at once with 0 (flagged)
+    // Stage 2: no non-memory access completes while guest time is still owed (c31_guest_gate ext_sync),
+    // except V-unit DMA staging writes (0x600000) which only commit on 0x980083 (vb_sync).
+    assign ext_ready = is_vunit ? (vb_sync && vb_ready) :
+                       (ext_sync && (fam_hit   ? fam_ready :
+                                     is_io     ? io_ready :
+                                     is_periph ? p_ready :
+                                     ext_valid));   // unmapped: complete at once with 0 (flagged)
     assign ext_rdata = fam_hit  ? fam_rdata :
                        is_vunit ? vb_rdata :
                        is_io    ? io_rdata :
@@ -437,6 +442,10 @@ module gm1_board #(
         end
     end
     assign perf_diag = {p_nfsum, p_ftlast, p_iters, p_ge3, p_rbusy, p_rwait};
+    assign hud_retire  = retire;
+    assign hud_rbusy   = renderer_busy || queue_nonempty;
+    assign hud_rwait   = p_rwait_on;
+    assign hud_texwait = (render_attr[5:0] == 6'd41) || (render_attr[5:0] == 6'd42);
     assign rumble_pos_we  = p_cwr && c_bus_addr == 24'h00ea78;
     assign rumble_mode_we = p_cwr && c_bus_addr == 24'h00c8f5;
     assign wheel_board_we = p_cwr && c_bus_addr == 24'h995000;

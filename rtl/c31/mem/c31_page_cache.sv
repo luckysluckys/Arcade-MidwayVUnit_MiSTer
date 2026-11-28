@@ -164,10 +164,22 @@ module c31_page_cache #(
    wire read_hit  = read_req && hit;
    wire read_miss = read_req && !hit;
 
-   // 1-deep posted write buffer (write-back to SDRAM), drained in the background
+   // 1-deep head register + 16-entry MLAB posted write FIFO (WRITABLE=1 only), drained in background.
+   // Optimization (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ): eliminates CPU stalls on back-to-back RAM stores while keeping
+   // registered SDRAM outputs and full read-miss coherency (fills wait until pw_any == 0).
    logic                  pw_valid;
    logic [ADDR_BITS-1:0]  pw_addr;
    logic [31:0]           pw_data;
+   (* ramstyle = "MLAB, no_rw_check" *) logic [ADDR_BITS+31:0] pw_q_mem [0:15];
+   logic [3:0]            pw_q_head, pw_q_tail;
+   logic [4:0]            pw_q_cnt;
+   logic                  pw_q_rd_valid;
+   logic [ADDR_BITS+31:0] pw_q_rd_data;
+   wire                   pw_q_full  = (pw_q_cnt == 5'd16);
+   wire                   pw_q_empty = (pw_q_cnt == 5'd0);
+   wire                   pw_any     = pw_valid || !pw_q_empty || pw_q_rd_valid;
+   wire                   pw_direct_ok = !pw_valid && !pw_q_rd_valid && pw_q_empty;
+   wire                   pw_can_acc   = WRITABLE && (pw_direct_ok || !pw_q_full);
 
    localparam [2:0] S_IDLE=3'd0, S_RD1=3'd1, S_VICTIM=3'd2, S_FILL=3'd3,
                     S_FILLGAP=3'd4, S_FILLRD=3'd5, S_HOLDRD=3'd6;
@@ -205,7 +217,7 @@ module c31_page_cache #(
             req_accept = 1'b1;
          end else if (write_req) begin
             if (WRITABLE) begin
-               if (pw_valid) begin
+               if (!pw_can_acc) begin
                   busy_pause = 1'b1;
                end else begin
                   req_accept = 1'b1;
@@ -217,7 +229,7 @@ module c31_page_cache #(
                req_accept = 1'b1;                 // ROM write: accept, no effect
             end
          end else if (read_miss) begin
-            if (pw_valid) busy_pause = 1'b1;      // drain the pending write BEFORE filling
+            if (pw_any)   busy_pause = 1'b1;      // drain all pending writes BEFORE filling
             else          busy_pause = 1'b1;      // miss: fill starts next cycle
          end
       end
@@ -271,7 +283,7 @@ module c31_page_cache #(
    end
    // a fill that starts THIS clock takes over cur-slot-to-be; the entry naming it must not serve this clock's fetch
    wire                  fill_start_victim  = (state == S_VICTIM) && !use_b[vic_slot];
-   wire                  fill_start_invalid = take_new && read_miss && !pw_valid && have_invalid;
+   wire                  fill_start_invalid = take_new && read_miss && !pw_any && have_invalid;
    wire [SLOT_BITS-1:0]  fill_start_slot    = fill_start_victim ? vic_slot : invalid_slot;
    wire                  fill_start         = fill_start_victim || fill_start_invalid;
 
@@ -363,6 +375,20 @@ module c31_page_cache #(
       end
    end
 
+   wire pw_accept_wr  = take_new && write_req && WRITABLE && pw_can_acc;
+   wire pw_push_q     = pw_accept_wr && !pw_direct_ok;
+   wire pw_head_free  = !pw_valid; // guarantees 1-cycle sd_req low between writes for gm1_sdram.sv
+   wire pw_take_rd    = pw_q_rd_valid && pw_head_free;
+   wire pw_pop_q      = WRITABLE && !pw_q_empty && (!pw_q_rd_valid || pw_take_rd);
+
+   // Separate pure MLAB memory block (no reset) so Quartus infers MLAB cleanly
+   always_ff @(posedge clk) begin
+      if (ce && WRITABLE) begin
+         if (pw_push_q) pw_q_mem[pw_q_tail] <= {req_addr, req_wdata};
+         if (pw_pop_q)  pw_q_rd_data <= pw_q_mem[pw_q_head];
+      end
+   end
+
    integer k;
    always_ff @(posedge clk) begin
       if (rst) begin
@@ -371,6 +397,7 @@ module c31_page_cache #(
          clk_ptr <= '0; state <= S_IDLE; burst <= '0; vic_way <= '0;
          for (k = 0; k < NSETS; k = k + 1) set_ptr[k] <= '0;
          pw_valid <= 1'b0; pw_addr <= '0; pw_data <= 32'd0;
+         pw_q_head <= 4'd0; pw_q_tail <= 4'd0; pw_q_cnt <= 5'd0; pw_q_rd_valid <= 1'b0;
          stat_hits <= 64'd0; stat_misses <= 64'd0; stat_pause_clocks <= 64'd0;
       end else if (ce) begin
          fill_hit_pending <= fill_hit_accept;
@@ -384,7 +411,22 @@ module c31_page_cache #(
             if (req_fetch && req_page == cur_page) fill_fetch <= 1;
          end
          if (busy_pause) stat_pause_clocks <= stat_pause_clocks + 64'd1;
-         if (drain_ok && sd_ack) pw_valid <= 1'b0;
+
+         // Posted-write FIFO drain & head reload
+         if (WRITABLE) begin
+            if (pw_push_q) pw_q_tail <= pw_q_tail + 4'd1;
+            if (pw_pop_q)  pw_q_head <= pw_q_head + 4'd1;
+            pw_q_cnt <= pw_q_cnt + (pw_push_q ? 5'd1 : 5'd0) - (pw_pop_q ? 5'd1 : 5'd0);
+            pw_q_rd_valid <= pw_pop_q ? 1'b1 : (pw_take_rd ? 1'b0 : pw_q_rd_valid);
+            if (pw_take_rd) begin
+               pw_valid <= 1'b1;
+               pw_addr  <= pw_q_rd_data[ADDR_BITS+31:32];
+               pw_data  <= pw_q_rd_data[31:0];
+            end else if (drain_ok && sd_ack) begin
+               pw_valid <= 1'b0;
+            end
+         end
+
          if (take_new) begin
             if (read_hit) begin
                cur_slot  <= hit_slot;
@@ -392,15 +434,17 @@ module c31_page_cache #(
                use_b[hit_slot] <= 1'b1;
                stat_hits <= stat_hits + 64'd1;
                state     <= S_RD1;
-            end else if (write_req && WRITABLE && !pw_valid) begin
-               pw_valid  <= 1'b1;
-               pw_addr   <= req_addr;
-               pw_data   <= req_wdata;
+            end else if (write_req && WRITABLE && pw_can_acc) begin
+               if (pw_direct_ok) begin
+                  pw_valid  <= 1'b1;
+                  pw_addr   <= req_addr;
+                  pw_data   <= req_wdata;
+               end
                use_b[hit_slot] <= hit ? 1'b1 : use_b[hit_slot];
                stat_hits   <= stat_hits   + (hit ? 64'd1 : 64'd0);
                stat_misses <= stat_misses + (hit ? 64'd0 : 64'd1);
                state     <= S_IDLE;
-            end else if (read_miss && !pw_valid) begin
+            end else if (read_miss && !pw_any) begin
                fill_served <= 0; fill_fetch <= req_fetch;
                cur_page    <= req_page;
                cur_offs    <= req_offs;
