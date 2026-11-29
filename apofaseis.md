@@ -1,7 +1,7 @@
 # Αποφάσεις & Κατάσταση Έργου — Arcade-MidwayVUnit_MiSTer
 
 **Δημιουργός:** ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ  
-**Τρέχουσα έκδοση:** `v0.2.0` (υπό cloud compilation Quartus 17.0.2)  
+**Τρέχουσα έκδοση:** `v0.2.0` (Build `#46242014223`, παραδόθηκε για δοκιμή σε DE10-Nano)  
 **Αποθετήριο:** `https://github.com/luckysluckys/Arcade-MidwayVUnit_MiSTer`
 
 ---
@@ -27,7 +27,12 @@
    - Σε Verilator: V-Unit 15× `STI` στο `0x600000` έπεσε σε **`1.95 clk/H1` (`25.7 MIPS`, 100%+ real-time)**.
 5. **Αναβάθμιση Performance HUD (`gm1_perf_hud.sv`, `gm1_board.sv`, `gm1_core.sv`):** Αντικατάσταση `MX` με **`MP`** (`guest_pause` % = CPU memory/SDRAM/bus stall) και καθαρό `RW` (μόνο `0x980082`).
 6. **Διόρθωση Timing (Build `#46238691505`):** Το αρχικό build `v0.2.0` (με `READ_OVERLAP=1` και `64p/32p`) χτύπησε 95% ALMs και `-4.86 ns` setup violation στο `c31_memory_fp`. Απενεργοποιήθηκε το `READ_OVERLAP` (`0`) και βελτιστοποιήθηκαν οι caches σε `32p Fast (4-way)` / `16p ROM (4-way)` για ~91% ALMs και καθαρό 50 MHz timing.
-7. **Verilator Verification (`v0.2.0`):** Full `gm1_core` lint PASS + 4/4 bit-exact & backpressure tests PASS (0 errors).
+7. **Τελικό Quartus 17.0.2 Build `#46242014223` (commit `e9a8dc1`, Seed 1):**
+   - Πόροι: `38,313 / 41,910 ALMs (91%)`, `427 / 553 M10K (77%)`, `49 / 112 DSPs (44%)`, `33,422` registers.
+   - Timing: Core 50 MHz (`emu|pll`) **θετικό slack σε όλα τα 4 corners** (Setup `+0.225 ns` @100C, `+0.483 ns` @-40C) — βελτίωση από `-0.468 ns` της `v0.1.0`. 0 Hold/Recovery/Removal/MPW/SDRAM-IO violations.
+   - Μοναδικό οριακό: `-0.068 ns` (TNS `-0.51 ns`) στο framework HDMI scaler `ascal` μόνο στο corner Slow -40°C (πρακτικά αδιάφορο σε θερμοκρασία δωματίου, δεν αφορά τον V-Unit core).
+   - RBF SHA-256: `fd5379f0b5bff514d38be71e5099de4955c85c4c5341a6083d0909b26f9f99bd` (`midway_vunit_20261129.rbf`).
+8. **Verilator Verification (`v0.2.0`):** Full `gm1_core` lint PASS + 4/4 bit-exact & backpressure tests PASS (0 errors).
 
 ---
 
@@ -42,6 +47,5 @@
 - **Παράδοση:** Έτοιμο `.zip` (`MidwayVUnit-MiSTer-vX.Y.Z.zip`) με `.rbf`, τα 3 `.mra` (`[Pavlidis]`, `<rbf>midway_vunit</rbf>`), `CHANGELOG.md`, `apofaseis.md` και reports (χωρίς ROMs), δημιουργός **ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ**.
 
 ## Ανοιχτά
-- Ολοκλήρωση Quartus 17.0.2 cloud build της `v0.2.0` και έλεγχος ALM/M10K/4-corner STA timing.
 - Δοκιμή της `v0.2.0` στο πραγματικό MiSTer DE10-Nano και καταγραφή των νέων μετρήσεων HUD (`FPS`, `IPS`, `RB`, `RW`, `MP`, `TX`) και για τα 3 παιχνίδια.
 - Αν το `MP` παραμείνει υψηλό (`>10%`) στη `v0.2.0`: αναβάθμιση `gm1_sdram` σε 100 MHz ή επέκταση `NUM_MAIN_PAGES` στην `v0.3.0`.
