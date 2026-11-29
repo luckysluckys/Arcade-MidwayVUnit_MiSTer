@@ -121,6 +121,10 @@ jobs:
               cp "quartus/output_files/$f" "dist/${PKG}/reports/"
             fi
           done
+          if [ -d "quartus/output_files/timing_paths" ]; then
+            mkdir -p "dist/${PKG}/reports/timing_paths"
+            cp quartus/output_files/timing_paths/*.txt "dist/${PKG}/reports/timing_paths/" 2>/dev/null || true
+          fi
           (cd dist && zip -r "${PKG}.zip" "${PKG}")
           ls -lh dist/ "dist/${PKG}/_Arcade/cores/" "dist/${PKG}/_Arcade/"
 

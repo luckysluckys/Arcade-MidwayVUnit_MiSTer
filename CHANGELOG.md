@@ -6,20 +6,19 @@
 ### Βελτιώσεις Απόδοσης CPU & Memory Tier (βάσει πραγματικών μετρήσεων HUD σε DE10-Nano)
 Οι δοκιμές της `v0.1.0` στο πραγματικό MiSTer έδειξαν ότι το DDR3 bottleneck μηδενίστηκε (`MX: 00%`, `TX: 08%`), ενώ το κύριο bottleneck παρέμεινε ο **TMS320C31 CPU & Memory Tier** (`IPS: 09` στο *Off Road Challenge*, `13` στο *Cruis'n USA*, `15` στο *Cruis'n World*).
 
-- **64 KB 4-Way Fast RAM Page Cache + Fetch Port (`c31_memory_p3.sv`, `c31_memory_fp.sv`, `gm1_board.sv`, `gm1_engine.sv`):**
+- **32 KB 4-Way Fast RAM Page Cache + Fetch Port (`c31_memory_p3.sv`, `c31_memory_fp.sv`, `gm1_board.sv`, `gm1_engine.sv`):**
   - Η περιοχή **Fast RAM** (`0x400000–0x41ffff`, 512 KB) ήταν πλήρως uncached (`is_sddirect`), πληρώνοντας ~18–20 SDRAM cycles ανά access.
-  - Προστέθηκε 64-page (64 KB), 4-way set-associative `c31_page_cache` (`u_fast`, +64 M10K) με 16-entry MLAB Posted Write FIFO **και** true-dual-port lookahead Fetch Port (`FETCH_MAP=2`) για 0-cycle fetches αν εκτελείται κώδικας από Fast RAM.
+  - Προστέθηκε 32-page (32 KB), 4-way set-associative `c31_page_cache` (`u_fast`, +32 M10K) με 16-entry MLAB Posted Write FIFO **και** true-dual-port lookahead Fetch Port (`FETCH_MAP=2`) για 0-cycle fetches αν εκτελείται κώδικας από Fast RAM.
   - Σε Verilator, εντατικά loops στη Fast RAM επιταχύνθηκαν **~3×** (`4.2 → 12.5 MIPS` σε 100% write-bound loop, `20+ MIPS` σε τυπικά loops).
-- **Διπλασιασμός ROM Cache σε 32 KB 4-Way (`c31_memory_p3.sv`):**
-  - Αναβάθμιση `NUM_ROM_PAGES` από `16` (fully associative) σε `32` (`WAYS=4`, +16 M10K) — διπλάσια χωρητικότητα ROM cache με μικρότερο/ταχύτερο 4-way tag compare.
+- **Αναβάθμιση ROM Cache σε 4-Way Set-Associative (`c31_memory_p3.sv`):**
+  - Μετατροπή `u_rom` (`16 pages`) από 16-way fully associative σε `WAYS=4` (4 sets × 4 ways), μειώνοντας ALMs και tag-compare latency.
 - **1-Cycle Posted V-Unit Staging Write (`c31_memory_p3.sv`):**
   - Προσθήκη κατάστασης `T_EXT_POST` για 1-cycle posted accept εγγραφών στη `0x600000` με αυστηρή διατήρηση σειράς πριν το `0x980083` commit trigger.
   - Σε συνδυασμό με το `la_wrskip`, η υποβολή 15-word πολυγώνων στο `0x600000` έφτασε **`1.95 clk/H1` (`25.7 MIPS`, 100%+ real-time)** σε Verilator (**3.65×** ταχύτερο από baseline `r30`, **1.73×** ταχύτερο από `v0.1.0`).
 - **Επέκταση `EARLY_EA` σε Pre/Post-Inc/Dec & `la_wrskip` για `STI`/`STF` (`c31_core.sv`):**
   - Επέκταση του `la_rdskip` στα πολύ συχνά modes `*++ARn`, `*--ARn`, `*ARn++`, `*ARn--` (`0x02–0x05`, `0x0c–0x0d`, `0x14–0x15`), εξοικονομώντας 1 κύκλο `S_DISP` ανά load/op.
   - Προσθήκη `la_wrskip` (`S_SAMPLE`/`S_RETIRE → S_WR`) για απλά `STI`/`STF` stores, παρακάμπτοντας τον περιττό κύκλο `S_EX` (πλήρης bit-exact επαλήθευση με Verilator).
-- **Ενεργοποίηση `READ_OVERLAP = 1` (`gm1_board.sv`, `c31_core.sv`):**
-  - Ασφαλής ενεργοποίηση read-ahead για 2nd-operand reads (`LDI||LDI`, `LDF||LDF`, `ADDI3`, `MPYF3`, `ADDF3`) με registered `rq_ealo` + `rd1_ealo_valid` gating (αποτροπή stale address μετά από `la_rdskip`), υποστήριξη Fast RAM και 4-way caches.
+  - *Σημείωση timing:* Το `READ_OVERLAP = 1` δοκιμάστηκε στο build `#46238691505` αλλά προκάλεσε `-4.86 ns` setup violation στο 50 MHz core clock λόγω της combinational αλυσίδας `p_rsp_valid → advance_read → tag compare → p_req_accept` και απενεργοποιήθηκε (`READ_OVERLAP = 0`) για απόλυτη σταθερότητα στο DE10-Nano.
 
 ### Βελτιώσεις Performance HUD
 - **Αναβάθμιση HUD σε `MP:XX` (CPU Memory/Bus Pause %) & καθαρό `RW:XX` (`gm1_perf_hud.sv`, `gm1_board.sv`, `gm1_core.sv`):**

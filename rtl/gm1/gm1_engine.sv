@@ -23,8 +23,8 @@ module gm1_engine #(
     parameter integer TEXTURE_FILL_DEPTH=4,
     parameter integer TEXTURE_NEXT_LINE=1,
     parameter integer NUM_MAIN_PAGES=128,   // ladder rung 3c (see gm1_board.sv)
-    parameter integer NUM_FAST_PAGES=64,    // v0.2.0: 64 KB Fast RAM cache
-    parameter integer NUM_ROM_PAGES=32      // v0.2.0: 32 KB 4-way ROM cache
+    parameter integer NUM_FAST_PAGES=32,    // v0.2.0: 32 KB 4-way Fast RAM cache
+    parameter integer NUM_ROM_PAGES=16      // v0.2.0: 16 KB 4-way ROM cache
 ) (
     input  wire clk, reset,
     input  wire guest_run_enable,

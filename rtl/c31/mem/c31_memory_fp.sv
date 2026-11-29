@@ -10,8 +10,8 @@
 module c31_memory_fp #(
    parameter integer READ_OVERLAP   = 0,
    parameter integer NUM_MAIN_PAGES = 128,   // ladder rung 3c
-   parameter integer NUM_FAST_PAGES = 64,    // v0.2.0: 64 KB Fast RAM cache
-   parameter integer NUM_ROM_PAGES  = 32,    // v0.2.0: 32 KB ROM cache
+   parameter integer NUM_FAST_PAGES = 32,    // v0.2.0: 32 KB 4-way Fast RAM cache
+   parameter integer NUM_ROM_PAGES  = 16,    // v0.2.0: 16 KB 4-way ROM cache
    parameter integer CMOS_WORDS     = 8192,
    parameter integer CMOS_ABITS     = 13
 )(

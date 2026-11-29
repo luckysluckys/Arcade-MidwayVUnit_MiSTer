@@ -18,15 +18,15 @@
 ---
 
 ## Τι άλλαξε (`v0.1.0` → `v0.2.0`)
-1. **64 KB 4-Way Fast RAM Cache + Fetch Port (`c31_memory_p3.sv`, `c31_memory_fp.sv`, `gm1_board.sv`, `gm1_engine.sv`):** Η Fast RAM (`0x400000–0x41ffff`) έφυγε από το αργό uncached SDRAM path (`is_sddirect`) και απέκτησε 64-page 4-way cache (`u_fast`, +64 M10K) με 16-entry MLAB Posted Write FIFO και lookahead Fetch Port (`FETCH_MAP=2`).
-2. **32 KB 4-Way ROM Cache (`c31_memory_p3.sv`):** Διπλασιασμός `NUM_ROM_PAGES` από `16` σε `32` (`WAYS=4`, +16 M10K).
+1. **32 KB 4-Way Fast RAM Cache + Fetch Port (`c31_memory_p3.sv`, `c31_memory_fp.sv`, `gm1_board.sv`, `gm1_engine.sv`):** Η Fast RAM (`0x400000–0x41ffff`) έφυγε από το αργό uncached SDRAM path (`is_sddirect`) και απέκτησε 32-page 4-way cache (`u_fast`, +32 M10K) με 16-entry MLAB Posted Write FIFO και lookahead Fetch Port (`FETCH_MAP=2`).
+2. **16 KB 4-Way ROM Cache (`c31_memory_p3.sv`):** Μετατροπή `u_rom` σε `WAYS=4` (αντί 16-way fully associative) για εξοικονόμηση ALMs & καλύτερο timing.
 3. **1-Cycle Posted V-Unit Staging Write `0x600000` (`c31_memory_p3.sv`):** Προσθήκη `T_EXT_POST` με αυστηρή σειρά πριν το `0x980083` commit trigger.
 4. **Επέκταση `EARLY_EA` & `la_wrskip` (`c31_core.sv`):**
    - `la_rdskip` πλέον και για pre/post-inc/dec (`*++ARn`, `*--ARn`, `*ARn++`, `*ARn--`).
    - `la_wrskip` (`S_SAMPLE`/`S_RETIRE → S_WR`) για απλά `STI`/`STF` stores (χωρίς περιττό κύκλο `S_EX`).
    - Σε Verilator: V-Unit 15× `STI` στο `0x600000` έπεσε σε **`1.95 clk/H1` (`25.7 MIPS`, 100%+ real-time)**.
-5. **Ενεργοποίηση `READ_OVERLAP = 1` (`gm1_board.sv`, `c31_core.sv`):** Overlap 2nd-operand reads σε parallel/3-op εντολές (`LDI||LDI`, `LDF||LDF`, `ADDI3`, `MPYF3`, `ADDF3`) με ασφαλές registered `rd1_ealo_valid` gating.
-6. **Αναβάθμιση Performance HUD (`gm1_perf_hud.sv`, `gm1_board.sv`, `gm1_core.sv`):** Αντικατάσταση `MX` με **`MP`** (`guest_pause` % = CPU memory/SDRAM/bus stall) και καθαρό `RW` (μόνο `0x980082`).
+5. **Αναβάθμιση Performance HUD (`gm1_perf_hud.sv`, `gm1_board.sv`, `gm1_core.sv`):** Αντικατάσταση `MX` με **`MP`** (`guest_pause` % = CPU memory/SDRAM/bus stall) και καθαρό `RW` (μόνο `0x980082`).
+6. **Διόρθωση Timing (Build `#46238691505`):** Το αρχικό build `v0.2.0` (με `READ_OVERLAP=1` και `64p/32p`) χτύπησε 95% ALMs και `-4.86 ns` setup violation στο `c31_memory_fp`. Απενεργοποιήθηκε το `READ_OVERLAP` (`0`) και βελτιστοποιήθηκαν οι caches σε `32p Fast (4-way)` / `16p ROM (4-way)` για ~91% ALMs και καθαρό 50 MHz timing.
 7. **Verilator Verification (`v0.2.0`):** Full `gm1_core` lint PASS + 4/4 bit-exact & backpressure tests PASS (0 errors).
 
 ---

@@ -37,8 +37,8 @@ module gm1_board #(
     parameter integer GUEST_REAL_TIME = 1,
     parameter integer ADC_CONVERSION_GUEST_STEPS = 1000,
     parameter integer NUM_MAIN_PAGES = 128,   // ladder rung 3c
-    parameter integer NUM_FAST_PAGES = 64,    // v0.2.0: 64 KB Fast RAM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
-    parameter integer NUM_ROM_PAGES  = 32,    // v0.2.0: 32 KB 4-way ROM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
+    parameter integer NUM_FAST_PAGES = 32,    // v0.2.0: 32 KB 4-way Fast RAM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
+    parameter integer NUM_ROM_PAGES  = 16,    // v0.2.0: 16 KB 4-way ROM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
     parameter integer NOW_BITS = 48
 ) (
     input  wire         clk,
@@ -198,9 +198,9 @@ module gm1_board #(
     // ladder rung 3: READ_OVERLAP=0. With it on, the first-read preissue ran core decode (ir) -> read_ahead_addr -> the
     // 172-way main-cache tag compare -> page-RAM clock enable in one clock: Slow 100C -7.824 ns
     // (build/gm1-quartus-20260922T153625410917000Z). Garage100k 410,587 (on) vs 425,098 (off) vs rung 2 436,715.
-    // v0.2.0 (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ): READ_OVERLAP=1 is safe at 50 MHz with registered rq_ealo,
-    // rd1_ealo_valid gating, and 4-way set-associative main/fast/ROM caches.
-    c31_memory_fp #(.READ_OVERLAP(1), .NUM_MAIN_PAGES(NUM_MAIN_PAGES), .NUM_FAST_PAGES(NUM_FAST_PAGES),
+    // v0.2.0 (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ): READ_OVERLAP=0 keeps 50 MHz timing clean (p_rsp_valid -> advance_read ->
+    // tag compare -> p_req_accept chain violated 50 MHz by -4.86 ns).
+    c31_memory_fp #(.READ_OVERLAP(0), .NUM_MAIN_PAGES(NUM_MAIN_PAGES), .NUM_FAST_PAGES(NUM_FAST_PAGES),
                     .NUM_ROM_PAGES(NUM_ROM_PAGES)) u_mem (
         .clk(clk), .ce(1'b1), .rst(reset),
         .read_ahead_valid(c_read_ahead && core_ce), .read_ahead_addr(c_read_ahead_addr),

@@ -16,8 +16,8 @@
 `default_nettype none
 module c31_memory_p3 #(
    parameter integer NUM_MAIN_PAGES = 128,   // ladder rung 3c
-   parameter integer NUM_FAST_PAGES = 64,    // v0.2.0: 64 KB 4-way Fast RAM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
-   parameter integer NUM_ROM_PAGES  = 32,    // v0.2.0: 32 KB 4-way ROM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
+   parameter integer NUM_FAST_PAGES = 32,    // v0.2.0: 32 KB 4-way Fast RAM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
+   parameter integer NUM_ROM_PAGES  = 16,    // v0.2.0: 16 KB 4-way ROM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
    parameter integer CMOS_WORDS     = 8192,
    parameter integer CMOS_ABITS     = 13,
    parameter integer FETCH_MAP      = 4
