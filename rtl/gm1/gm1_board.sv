@@ -38,13 +38,14 @@ module gm1_board #(
     parameter integer ADC_CONVERSION_GUEST_STEPS = 1000,
     parameter integer NUM_MAIN_PAGES = 128,   // ladder rung 3c
     parameter integer NUM_FAST_PAGES = 32,    // v0.2.0: 32 KB 4-way Fast RAM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
-    parameter integer NUM_ROM_PAGES  = 16,    // v0.2.0: 16 KB 4-way ROM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
+    parameter integer NUM_ROM_PAGES  = 64,    // v0.3.0: 64 KB 4-way ROM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
     parameter integer NOW_BITS = 48
 ) (
     input  wire         clk,
     input  wire         reset,            // game reset (also the V-unit memory reset)
     input  wire         run_enable,       // engine: guest may advance (memory configured, no DDR/scanout wait, not halted)
     input  wire         bus_run_enable,   // engine: V-unit / IO bus grants allowed
+    input  wire         pacing_smooth,    // v0.3.0 (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ): 0=Real-Time, 1=Smooth cycle-locked
     input  wire [23:0]  boot_pc,
 
     // board SDRAM, C31 word space (gm1_sdram)
@@ -125,7 +126,8 @@ module gm1_board #(
     // 2026-09-23 race-speed counters (status mirror words 11..14, see bandwidth/gm1/ladder/perf_counters.py):
     // {nframes_sum[31:0], frametime_last[31:0], iters[31:0], iters_ge3[31:0], rbusy_clk[63:0], render_wait_clk[63:0]}
     output wire [255:0] perf_diag,
-    output wire         hud_retire, hud_rbusy, hud_rwait, hud_texwait, hud_mempause,
+    output wire         hud_retire, hud_rbusy, hud_rwait, hud_texwait, hud_mempause, hud_setup,
+    output wire [2:0]   hud_pause_src,
     // 2026-09-23 r21 rumble: C31 writes to WHEELPOS (0x00EA78) and _MODE (0x00C8F5) (WHEEL.ASM NUWHEEL, ROM word 0xAFF2)
     output wire         rumble_pos_we, rumble_mode_we,
     // r23 FFB wheels: C31 write to the wheel board 0x995000 (midvunit.cpp wheel_board_w; data = rumble_data)
@@ -184,6 +186,7 @@ module gm1_board #(
     wire        ext_ready;
     wire [31:0] ext_rdata;
     wire        guest_pause;
+    wire [2:0]  pause_src;
 
     // Memory tier = lane C2 (bandwidth/gm1/rtl/mem_c2/, byte-identical to build/c31-mem-20260915T174441674155Z; the
     // G2 full-system lockstep ran it; its unit fit infers the page store: 4,022 ALM / 295 RAM blocks). Lane C3's
@@ -206,7 +209,7 @@ module gm1_board #(
         .read_ahead_valid(c_read_ahead && core_ce), .read_ahead_addr(c_read_ahead_addr),
         .bus_valid(c_bus_valid), .bus_write(c_bus_write), .bus_fetch(c_bus_kind == 3'd0),
         .bus_addr(c_bus_addr), .bus_wdata(c_bus_wdata),
-        .bus_ready(c_bus_ready), .bus_rdata(c_bus_rdata), .guest_pause(guest_pause),
+        .bus_ready(c_bus_ready), .bus_rdata(c_bus_rdata), .guest_pause(guest_pause), .pause_src(pause_src),
         .f_valid(c_f_valid), .f_addr(c_f_addr), .f_accept(c_f_accept), .f_rsp_valid(c_f_rsp_valid), .f_rdata(c_f_rdata),
         .sd_req(sd_req), .sd_burst(sd_burst), .sd_we(sd_we), .sd_addr(sd_addr), .sd_wdata(sd_wdata),
         .sd_ack(sd_ack), .sd_rdata(sd_rdata),
@@ -273,7 +276,7 @@ module gm1_board #(
         .clk(clk), .rst(reset), .retire(retire), .retire_cyc(retire_cyc[15:0]), .at_sample(core_at_sample),
         .sample_cyc(core_sample_cyc), .fuse_allow(core_fuse_allow),
         .event_lb(int0_event_lb), .event_lb_extra(int3_event_lb), .step_allow(run_enable && !vunit_mem_wait && !io_mem_wait),
-        .render_stall(render_hold),
+        .render_stall(render_hold), .real_time_en(!pacing_smooth),
         .core_ce(core_ce), .ext_sync(ext_sync), .guest_tick_en(guest_tick_en), .now(now), .h1_owed(h1_owed)
     );
     assign guest_tick = {{(64-NOW_BITS){1'b0}}, now};
@@ -428,14 +431,20 @@ module gm1_board #(
     // NFRAMES (0x00C95F) is written once per loop iteration (2 = on pace, >= 3 = a missed vblank); FRAMETIME (0x00C966)
     // is the C31 timer count at the flip.
     reg [63:0] p_rwait, p_rbusy; reg [31:0] p_iters, p_ge3, p_nfsum, p_ftlast; reg p_rwait_on;
+    reg [7:0]  hud_rwait_cnt;
     wire p_poll = ext_valid && ext_ready && !ext_write && (ext_addr == 24'h980082);
     wire p_cwr  = c_bus_valid && c_bus_ready && c_bus_write;
     always @(posedge clk) begin
         if (reset) begin
             p_rwait <= 64'd0; p_rbusy <= 64'd0; p_iters <= 32'd0; p_ge3 <= 32'd0; p_nfsum <= 32'd0; p_ftlast <= 32'd0;
-            p_rwait_on <= 1'b0;
+            p_rwait_on <= 1'b0; hud_rwait_cnt <= 8'd0;
         end else begin
-            if (p_poll) p_rwait_on <= (ext_rdata[1:0] != 2'b00);
+            if (p_poll) begin
+                p_rwait_on    <= (ext_rdata[1:0] != 2'b00);
+                hud_rwait_cnt <= (ext_rdata[1:0] != 2'b00) ? 8'd255 : 8'd0;
+            end else if (hud_rwait_cnt != 8'd0) begin
+                hud_rwait_cnt <= hud_rwait_cnt - 8'd1;
+            end
             if (p_rwait_on) p_rwait <= p_rwait + 64'd1;
             if (renderer_busy || queue_nonempty) p_rbusy <= p_rbusy + 64'd1;
             if (p_cwr && c_bus_addr == 24'h00c95f) begin
@@ -446,11 +455,13 @@ module gm1_board #(
         end
     end
     assign perf_diag = {p_nfsum, p_ftlast, p_iters, p_ge3, p_rbusy, p_rwait};
-    assign hud_retire   = retire;
-    assign hud_rbusy    = renderer_busy || queue_nonempty;
-    assign hud_rwait    = p_rwait_on;
-    assign hud_texwait  = (render_attr[5:0] == 6'd41) || (render_attr[5:0] == 6'd42);
-    assign hud_mempause = guest_pause;
+    assign hud_retire    = retire;
+    assign hud_rbusy     = renderer_busy || queue_nonempty;
+    assign hud_rwait     = (hud_rwait_cnt != 8'd0);
+    assign hud_texwait   = (render_attr[5:0] == 6'd41) || (render_attr[5:0] == 6'd42);
+    assign hud_mempause  = guest_pause;
+    assign hud_setup     = render_attr[7];
+    assign hud_pause_src = pause_src;
     assign rumble_pos_we  = p_cwr && c_bus_addr == 24'h00ea78;
     assign rumble_mode_we = p_cwr && c_bus_addr == 24'h00c8f5;
     assign wheel_board_we = p_cwr && c_bus_addr == 24'h995000;

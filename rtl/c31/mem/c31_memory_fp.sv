@@ -11,7 +11,7 @@ module c31_memory_fp #(
    parameter integer READ_OVERLAP   = 0,
    parameter integer NUM_MAIN_PAGES = 128,   // ladder rung 3c
    parameter integer NUM_FAST_PAGES = 32,    // v0.2.0: 32 KB 4-way Fast RAM cache
-   parameter integer NUM_ROM_PAGES  = 16,    // v0.2.0: 16 KB 4-way ROM cache
+   parameter integer NUM_ROM_PAGES  = 64,    // v0.3.0: 64 KB 4-way ROM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
    parameter integer CMOS_WORDS     = 8192,
    parameter integer CMOS_ABITS     = 13
 )(
@@ -30,6 +30,7 @@ module c31_memory_fp #(
    output logic       bus_ready,
    output logic [31:0] bus_rdata,
    output logic       guest_pause,
+   output logic [2:0] pause_src,
 
    // read-only fetch port (the lookahead front end): accept is combinational, the word arrives the next clock
    input  wire        f_valid,
@@ -93,6 +94,7 @@ module c31_memory_fp #(
       .req_valid(p_req_valid), .req_write(bus_write && !advance_read && !start_read), .req_fetch(bus_fetch && !bus_write && !advance_read && !start_read), .req_addr(next_addr),
       .req_wdata(bus_wdata),
       .req_accept(p_req_accept), .rsp_valid(p_rsp_valid), .rsp_rdata(p_rsp_rdata), .guest_pause(guest_pause),
+      .pause_src(pause_src),
       .f_valid(f_valid), .f_addr(f_addr), .f_accept(f_accept), .f_rsp_valid(f_rsp_valid), .f_rdata(f_rdata),
       .sd_burst(sd_burst), .sd_req(sd_req), .sd_we(sd_we), .sd_addr(sd_addr), .sd_wdata(sd_wdata), .sd_ack(sd_ack), .sd_rdata(sd_rdata),
       .ext_valid(ext_valid), .ext_write(ext_write), .ext_addr(ext_addr), .ext_wdata(ext_wdata),

@@ -17,7 +17,7 @@
 module c31_memory_p3 #(
    parameter integer NUM_MAIN_PAGES = 128,   // ladder rung 3c
    parameter integer NUM_FAST_PAGES = 32,    // v0.2.0: 32 KB 4-way Fast RAM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
-   parameter integer NUM_ROM_PAGES  = 16,    // v0.2.0: 16 KB 4-way ROM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
+   parameter integer NUM_ROM_PAGES  = 64,    // v0.3.0: 64 KB 4-way ROM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
    parameter integer CMOS_WORDS     = 8192,
    parameter integer CMOS_ABITS     = 13,
    parameter integer FETCH_MAP      = 4
@@ -36,6 +36,7 @@ module c31_memory_p3 #(
    output logic       rsp_valid,
    output logic [31:0] rsp_rdata,
    output logic       guest_pause,
+   output logic [2:0] pause_src,     // v0.3.0 HUD breakdown: {rom, fast, main}
 
    // ---- core fetch port ----
    input  wire        f_valid,
@@ -336,9 +337,10 @@ module c31_memory_p3 #(
 
    // ================= data accept / response / pause mux =================
    always_comb begin
-      if (is_main)      begin req_accept = main_acc; guest_pause = main_pause; end
-      else if (is_fast) begin req_accept = fast_acc; guest_pause = fast_pause; end
-      else if (is_rom)  begin req_accept = rom_acc;  guest_pause = rom_pause;  end
+      pause_src = 3'b000;
+      if (is_main)      begin req_accept = main_acc; guest_pause = main_pause; pause_src[0] = main_pause; end
+      else if (is_fast) begin req_accept = fast_acc; guest_pause = fast_pause; pause_src[1] = fast_pause; end
+      else if (is_rom)  begin req_accept = rom_acc;  guest_pause = rom_pause;  pause_src[2] = rom_pause;  end
       else              begin req_accept = top_acc;  guest_pause = top_pause;  end
       rsp_valid = main_rspv || fast_rspv || rom_rspv || top_rspv;
       rsp_rdata = main_rspv ? main_rdata : (fast_rspv ? fast_rdata : (rom_rspv ? rom_rdata : top_rdata));

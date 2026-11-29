@@ -1,23 +1,46 @@
 # Αποφάσεις & Κατάσταση Έργου — Arcade-MidwayVUnit_MiSTer
 
 **Δημιουργός:** ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ  
-**Τρέχουσα έκδοση:** `v0.2.0` (Build `#46242014223`, παραδόθηκε για δοκιμή σε DE10-Nano)  
+**Τρέχουσα έκδοση:** `v0.3.0` (υπό cloud compilation Quartus 17.0.2)  
 **Αποθετήριο:** `https://github.com/luckysluckys/Arcade-MidwayVUnit_MiSTer`
 
 ---
 
-## Πραγματικές Μετρήσεις DE10-Nano (`v0.1.0`, HDMI 1080p)
+## Πραγματικές Μετρήσεις DE10-Nano (HDMI 1080p)
+
+### `v0.2.0` (Build `#46242014223`)
+| Παιχνίδι | FPS | `IPS` (MIPS) | `RB` (3D busy) | `RW` (raw) | `MP` (Mem pause) | `TX` (Texel) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Cruis'n World** | **29 σταθερά** ✅ | 13 | 69% | 81% | 09% | 21% |
+| **Cruis'n USA** | **15–20** | 14 | 47% | 73% | 07% | 10% |
+| **Off Road Challenge** | **17–20** | **08** | 30% | 41% | **49%** | 10% |
+
+**Συμπέρασμα `v0.2.0`:** Το *Cruis'n World* κλείδωσε στα **29 FPS**. Το *Off Road Challenge* πάσχει από **`MP: 49%`** (thrashing στη 16 KB 4-way ROM cache). Το *Cruis'n USA* είναι CPU-bound (`MP: 07%`, `IPS: 14`, `RB: 47%`).
+
+### `v0.1.0` (Build `#46198364732`)
 | Παιχνίδι | FPS | `IPS` (MIPS) | `RB` (3D busy) | `RW` | `MX` (DDR3 mux) | `TX` (Texel) |
 |---|---:|---:|---:|---:|---:|---:|
 | **Cruis'n World** | **27–29** | **15** | 38% | 42% | **00%** | **08%** |
 | **Cruis'n USA** | **14–19** | **13** | 45% | 72% | **00%** | **08%** |
 | **Off Road Challenge** | **15–29** | **09** | 38% | 46% | **00%** | **08%** |
 
-**Συμπέρασμα:** Το DDR3 & 3D rasterizer bottleneck λύθηκε πλήρως στη `v0.1.0` (`MX: 00%`, `TX: 08%`). Το μοναδικό εναπομείναν bottleneck και στα 3 παιχνίδια ήταν ο **TMS320C31 CPU & CPU Memory Tier** (ειδικά η uncached Fast RAM `0x400000` και τα CPU cycles σε loads/stores).
+---
+
+## Τι άλλαξε (`v0.2.0` → `v0.3.0`)
+1. **64 KB 4-Way ROM Cache (`c31_memory_p3.sv`, `c31_memory_fp.sv`, `gm1_board.sv`, `gm1_engine.sv`):** Αύξηση `NUM_ROM_PAGES` από 16 σε **64** (16 sets × 4 ways, +48 M10K) για δραστική μείωση των ROM misses (`MP: 49%`) στο *Off Road Challenge*.
+2. **Νέα CPU `S_EX` Skips (`c31_core.sv`):**
+   - `LDF`/`LDFcond`/`LDE`/`LDM` (reg/imm) στο `la_cls_ok` (1 κύκλος αντί 2).
+   - `PUSH`/`PUSHF`/`CALL` στο `la_wrskip` και `POP`/`POPF`/`RETS` unconditional στο `la_popskip` (2 κύκλοι αντί 3).
+   - `PS_ST2` (`STI||STI`, `STF||STF`) στο `la_wrskip` (3 κύκλοι αντί 4).
+3. **3-Γραμμο HUD «Ακτινογραφία» & Διόρθωση `RW` (`gm1_perf_hud.sv`, `gm1_board.sv`, `gm1_core.sv`):**
+   - Timeout 255 clocks στον `hud_rwait` ώστε το `RW` να μετρά μόνο ενεργό poll spin στο `0x980082`.
+   - 3η γραμμή `M:XX F:XX R:XX S:XX` (Main / Fast / ROM pause % + 3D polygon Setup %).
+4. **OSD Toggle `Pacing: Real-Time / Smooth` (`quartus/gm1_emu.sv`, `c31_guest_gate.sv`):** `status[18]` (προεπιλογή `Real-Time`), με επιλογή `Smooth` cycle-locked pacing.
+5. **Verilator Verification (`v0.3.0`):** Full `gm1_core` lint PASS + 5/5 bit-exact CPU/ROM/Pacing tests PASS + 3-line HUD ASCII render PASS.
 
 ---
 
-## Τι άλλαξε (`v0.1.0` → `v0.2.0`)
+## Ιστορικό (`v0.1.0` → `v0.2.0`)
 1. **32 KB 4-Way Fast RAM Cache + Fetch Port (`c31_memory_p3.sv`, `c31_memory_fp.sv`, `gm1_board.sv`, `gm1_engine.sv`):** Η Fast RAM (`0x400000–0x41ffff`) έφυγε από το αργό uncached SDRAM path (`is_sddirect`) και απέκτησε 32-page 4-way cache (`u_fast`, +32 M10K) με 16-entry MLAB Posted Write FIFO και lookahead Fetch Port (`FETCH_MAP=2`).
 2. **16 KB 4-Way ROM Cache (`c31_memory_p3.sv`):** Μετατροπή `u_rom` σε `WAYS=4` (αντί 16-way fully associative) για εξοικονόμηση ALMs & καλύτερο timing.
 3. **1-Cycle Posted V-Unit Staging Write `0x600000` (`c31_memory_p3.sv`):** Προσθήκη `T_EXT_POST` με αυστηρή σειρά πριν το `0x980083` commit trigger.

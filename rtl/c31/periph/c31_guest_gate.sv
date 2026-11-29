@@ -43,6 +43,7 @@ module c31_guest_gate #(
     input  wire [23:0]         event_lb_extra,  // optional independent bound; ignored when EXTRA_EVENT = 0
     input  wire                step_allow,      // guest ticks may be emitted (engine run, no memory wait)
     input  wire                render_stall,    // V-unit render barrier: no ticks, no catch-up credit
+    input  wire                real_time_en,    // v0.3.0 (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ): 1=Real-Time, 0=Smooth cycle-locked
     output wire                core_ce,
     output wire                fuse_allow,      // stage 5c: a boundary fused into this retire clock would sample exactly
     output wire                ext_sync,        // a non-memory access may complete this clock
@@ -53,7 +54,8 @@ module c31_guest_gate #(
     // owed H1 including the instruction retiring this clock
     wire [16:0] owed_eff  = {1'b0, h1_owed} + (retire ? {1'b0, retire_cyc} : 17'd0);
     // the first owed H1 is paid in the retire clock itself (r12)
-    wire        tick_req  = (REAL_TIME != 0) ? 1'b1 :
+    wire        rt_active = (REAL_TIME != 0) && real_time_en;
+    wire        tick_req  = rt_active ? 1'b1 :
                             (((h1_owed != 16'd0) || (retire && retire_cyc != 16'd0)) && step_allow);
     c31_pacer #(.NOW_BITS(NOW_BITS)) u_pacer (
         .clk(clk), .ce(1'b1), .rst(rst),

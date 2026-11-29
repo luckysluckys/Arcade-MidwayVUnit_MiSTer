@@ -2,6 +2,24 @@
 
 **Δημιουργός:** ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ
 
+## [v0.3.0] — 2026-11-29
+### Βελτιώσεις Απόδοσης ROM Cache, TMS320C31 CPU & Διαγνωστικού HUD (βάσει μετρήσεων DE10-Nano της `v0.2.0`)
+Οι δοκιμές της `v0.2.0` στο πραγματικό MiSTer έδειξαν ότι το **Cruis'n World κλείδωσε στα 29 FPS**, ενώ το **Off Road Challenge** χτυπούσε **`MP: 49%`** (αστοχίες/thrashing στη 16 KB ROM cache) και το **Cruis'n USA** έμεινε CPU-bound (`FPS 15–20`, `IPS 14`, `MP 07%`).
+
+- **4× Μεγαλύτερη ROM Cache — 64 KB 4-Way (`c31_memory_p3.sv`, `c31_memory_fp.sv`, `gm1_board.sv`, `gm1_engine.sv`):**
+  - Αύξηση `NUM_ROM_PAGES` από `16` σε **`64` σελίδες** (16 sets × 4 ways = **64 KB**), χτυπώντας απευθείας το `MP: 49%` του *Off Road Challenge* με ελάχιστη επιβάρυνση ALMs.
+  - Επαλήθευση σε Verilator: 48 διαφορετικές σελίδες ROM (48 KB) δίνουν 100% hits (0 misses) μετά το warmup (`25,215 → 292 clocks`, 86× ταχύτερο).
+- **Νέα CPU `S_EX` Skips στο `c31_core.sv` (για *Cruis'n USA* & γενικό IPC):**
+  - **`LDF` / `LDFcond` / `LDE` / `LDM` (register & short-float immediate):** παράκαμψη `S_EX` (`la_cls_ok`) → **1 κύκλος** αντί 2 (**2× ταχύτερο**).
+  - **`PUSH` / `PUSHF` / `CALL` (`la_wrskip`) και `POP` / `POPF` / `RETS` unconditional (`la_popskip`):** παράκαμψη `S_EX` → **2 κύκλοι** αντί 3 (**-33%** σε κάθε κλήση συνάρτησης & stack save/restore).
+  - **`STI || STI` και `STF || STF` (`PS_ST2` στο `la_wrskip`):** παράκαμψη `S_EX` → **3 κύκλοι** αντί 4 (**-25%**).
+  - Πλήρης bit-exact επαλήθευση σε Verilator (5/5 tests PASS, 0 errors).
+- **3-Γραμμο Performance HUD «Ακτινογραφία» & Διόρθωση `RW` (`gm1_perf_hud.sv`, `gm1_board.sv`, `gm1_core.sv`):**
+  - Διόρθωση του `RW` με inactivity timeout 255 clocks (~5 μs) ώστε να μετράει μόνο πραγματικό renderer-busy poll spin στο `0x980082`.
+  - Νέα 3η γραμμή **`M:XX F:XX R:XX S:XX`** (`M`=Main RAM pause %, `F`=Fast RAM pause %, `R`=ROM cache pause %, `S`=3D polygon Setup %).
+- **Προαιρετικό OSD Toggle `Pacing: Real-Time / Smooth` (`quartus/gm1_emu.sv`, `c31_guest_gate.sv`):**
+  - Προεπιλογή: `Real-Time` (ακριβής arcade vblank χρονισμός). Με `Smooth`, ο guest χρονισμός κλειδώνει στον CPU ώστε να εξαφανίζονται τα απότομα σκαλοπάτια `29 → 19 → 15 FPS`.
+
 ## [v0.2.0] — 2026-11-28
 ### Βελτιώσεις Απόδοσης CPU & Memory Tier (βάσει πραγματικών μετρήσεων HUD σε DE10-Nano)
 Οι δοκιμές της `v0.1.0` στο πραγματικό MiSTer έδειξαν ότι το DDR3 bottleneck μηδενίστηκε (`MX: 00%`, `TX: 08%`), ενώ το κύριο bottleneck παρέμεινε ο **TMS320C31 CPU & Memory Tier** (`IPS: 09` στο *Off Road Challenge*, `13` στο *Cruis'n USA*, `15` στο *Cruis'n World*).

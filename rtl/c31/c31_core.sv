@@ -1344,7 +1344,8 @@ module c31_core #(
         rq_ealo        <= ealo_addr;
         rq_ealo_bad    <= ealo_unimpl | ealo_ill;
         rd1_ealo_valid <= !(state == S_SAMPLE || state == S_RETIRE);
-        rq_wr_addr     <= (EARLY_EA != 0 && (state == S_SAMPLE || state == S_RETIRE)) ? la_read_ea :
+        rq_wr_addr     <= (EARLY_EA != 0 && (state == S_SAMPLE || state == S_RETIRE)) ?
+                          (la_push_u ? sp_inc[23:0] : la_read_ea) :
                           ((dc_class==C_PAR) ? par_wr_addr : wr_addr);
     end
 
@@ -1535,6 +1536,7 @@ module c31_core #(
     wire la_rf_la = (dn_chk_dreg && la_dreg >= 5'd28) || (dn_chk_rlo && la_rlo >= 5'd28) || (dn_chk_rhi && la_rhi >= 5'd28);
     wire la_cls_ok = (dn_class==C_ALU2) || (dn_class==C_ALU3) || (dn_class==C_CMP2) || (dn_class==C_CMP3) ||
                      (dn_class==C_LDI)  || (dn_class==C_LDIU) || (dn_class==C_ROT)  || (dn_class==C_SUBC) ||
+                     (dn_class==C_FLOAT && (dn_fkind==FK_LDF || dn_fkind==FK_LDFC || dn_fkind==FK_LDE || dn_fkind==FK_LDM)) ||
                      (dn_class==C_NOP && !dn_dummyread) || (dn_class==C_BR) || (dn_class==C_BRC) || (dn_class==C_DBC);
     wire la_exskip_c = la_cls_ok && !dn_n1 && !dn_n2 && !dn_store && !dn_push && !dn_pop && !dn_call && !dn_trap &&
                        !la_rf_la && !(dn_arm_delay && gdelayed);
@@ -1658,8 +1660,14 @@ module c31_core #(
                      (dn_class != C_ILLEGAL) && (dn_class != C_UNIMPL) &&
                      !(dn_class == C_FLOAT && dn_fkind == FK_LDFC) &&
                      la_read_mode_ok && !la_read_hazard;
-    wire la_wrskip = (EARLY_EA != 0) && dn_store && !la_rf_la &&
-                     la_read_mode_ok && !la_read_hazard;
+    wire la_st2     = (dn_class == C_PAR) && (dn_pstruct == PS_ST2);
+    wire la_push_u  = (dn_class == C_PUSH) || (dn_class == C_FLOAT && dn_fkind == FK_PUSHF) || (dn_class == C_CALL);
+    wire la_pop_u   = (dn_class == C_POP)  || (dn_class == C_FLOAT && dn_fkind == FK_POPF)  ||
+                      (dn_class == C_RETSC && dn_cond == 5'd0);
+    wire la_wrskip  = (EARLY_EA != 0) && !la_rf_la &&
+                      (((dn_store || la_st2) && la_read_mode_ok && !la_read_hazard) ||
+                       (la_push_u && !(dn_arm_delay && gdelayed)));
+    wire la_popskip = (EARLY_EA != 0) && la_pop_u && !(dn_arm_delay && gdelayed);
     // Compute the possible fused retirement charge in parallel with fuse_static.
     // An eligible fusion is in S_RETIRE and excludes irq_add4, so this is the
     // same charge whenever fuse_allow can be consumed. Outside S_RETIRE the
@@ -1817,6 +1825,7 @@ module c31_core #(
                             if (la_exskip_c)      state <= S_RETIRE;   // stage 5b2: operands loaded this clock
                             else if (la_rdskip)   state <= S_RD1;
                             else if (la_wrskip)   state <= S_WR;
+                            else if (la_popskip)  state <= S_POP;
                             else if (la_nodisp_c) state <= S_EX;
                             else                  state <= S_DISP;
                         end else state <= S_PRO;
@@ -2106,6 +2115,7 @@ module c31_core #(
                             if (fuse_skip)        state <= S_RETIRE;
                             else if (la_rdskip)   state <= S_RD1;
                             else if (la_wrskip)   state <= S_WR;
+                            else if (la_popskip)  state <= S_POP;
                             else if (la_nodisp_c) state <= S_EX;
                             else                  state <= S_DISP;
                         end

@@ -11,9 +11,9 @@ on:
         required: false
         default: '1'
       version:
-        description: 'Έκδοση πακέτου (π.χ. v0.2.0)'
+        description: 'Έκδοση πακέτου (π.χ. v0.3.0)'
         required: false
-        default: 'v0.2.0'
+        default: 'v0.3.0'
   push:
     branches:
       - main
@@ -110,7 +110,7 @@ jobs:
         if: success()
         run: |
           DATE="$(date -u +%Y%m%d)"
-          VER="${{ github.event.inputs.version || 'v0.2.0' }}"
+          VER="${{ github.event.inputs.version || 'v0.3.0' }}"
           PKG="MidwayVUnit-MiSTer-${VER}"
           mkdir -p "dist/${PKG}/_Arcade/cores" "dist/${PKG}/reports"
           cp quartus/output_files/gm1.rbf "dist/${PKG}/_Arcade/cores/midway_vunit_${DATE}.rbf"

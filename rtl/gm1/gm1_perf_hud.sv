@@ -4,18 +4,21 @@
 // gm1_perf_hud.sv -- Ultra-lightweight On-Screen Performance HUD for Midway V-Unit MiSTer core.
 // Author: ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ
 //
-// Displays two compact lines at top-left (512x400 native video, 1x scale -> crisp 2x/3x on 1080p HDMI):
+// Displays three compact lines at top-left (512x400 native video, 1x scale -> crisp 2x/3x on 1080p HDMI):
 //   Line 0: FPS:XX IPS:XX RB:XX
-//   Line 1: RW:XX  MX:XX  TX:XX
+//   Line 1: RW:XX  MP:XX  TX:XX
+//   Line 2: M:XX F:XX R:XX S:XX
 //
 // All metrics are computed over an exact 1.000 s window (50,000,000 clocks @ 50 MHz) using
-// sub-counters + direct 2-digit BCD counters (ZERO dividers, ZERO M10K, <200 ALMs).
+// sub-counters + direct 2-digit BCD counters (ZERO dividers, ZERO M10K, <300 ALMs).
 //   FPS : Game framebuffer page flips per second (display_page toggles; ~29 = full arcade speed)
 //   IPS : TMS320C31 retired instructions per second (in millions, MIPS)
 //   RB  : % of wall time 3D renderer is busy (renderer_busy || queue_nonempty)
-//   RW  : % of wall time CPU is polling renderer-busy (wait on 3D renderer)
-//   MX  : % of wall time ENGINE is stalled on DDR3 mux waitrequest
+//   RW  : % of wall time CPU is actively spinning in renderer-busy poll (timeout-gated)
+//   MP  : % of wall time CPU is paused on memory/SDRAM/bus (guest_pause)
 //   TX  : % of wall time 3D renderer is stalled waiting for texels (render_attr 41/42)
+//   M/F/R : % of wall time CPU paused in Main RAM / Fast RAM / ROM cache (MP - M - F - R = Ext/IO)
+//   S   : % of wall time 3D renderer is in polygon Setup (render_attr[7])
 module gm1_perf_hud (
     input  wire        clk,
     input  wire        reset,
@@ -25,9 +28,13 @@ module gm1_perf_hud (
     input  wire        display_page,  // toggles on each game page flip
     input  wire        cpu_retire,    // 1-cycle pulse per retired C31 instruction
     input  wire        rbusy_lvl,     // renderer_busy || queue_nonempty
-    input  wire        rwait_lvl,     // CPU polling renderer busy
-    input  wire        mux_stall_lvl, // ENGINE DDR3 mux waitrequest
+    input  wire        rwait_lvl,     // CPU actively polling renderer busy
+    input  wire        mux_stall_lvl, // CPU memory/bus pause (guest_pause -> MP)
     input  wire        tex_wait_lvl,  // 3D rasterizer waiting for texel
+    input  wire        mp_main_lvl,   // CPU paused in Main RAM cache (M)
+    input  wire        mp_fast_lvl,   // CPU paused in Fast RAM cache (F)
+    input  wire        mp_rom_lvl,    // CPU paused in ROM cache (R)
+    input  wire        setup_lvl,     // 3D rasterizer polygon setup active (S)
 
     // Video stream (512x400 native, clk domain with vga_ce)
     input  wire        ce_i,
@@ -53,11 +60,14 @@ module gm1_perf_hud (
 
     // Live BCD accumulators (tens [7:4], ones [3:0])
     reg [7:0]  fps_cur, ips_cur, rb_cur, rw_cur, mx_cur, tx_cur;
+    reg [7:0]  mm_cur, mf_cur, mr_cur, rs_cur;
     reg [19:0] ips_sub;
     reg [18:0] rb_sub, rw_sub, mx_sub, tx_sub;
+    reg [18:0] mm_sub, mf_sub, mr_sub, rs_sub;
 
     // Latched BCD values displayed for the full second
     reg [7:0]  fps_disp, ips_disp, rb_disp, rw_disp, mx_disp, tx_disp;
+    reg [7:0]  mm_disp, mf_disp, mr_disp, rs_disp;
 
     function automatic [7:0] bcd_inc(input [7:0] v);
         begin
@@ -71,8 +81,11 @@ module gm1_perf_hud (
         if (reset) begin
             sec_cnt <= 26'd0; disp_page_q <= 1'b0;
             fps_cur <= 8'd0; ips_cur <= 8'd0; rb_cur <= 8'd0; rw_cur <= 8'd0; mx_cur <= 8'd0; tx_cur <= 8'd0;
+            mm_cur  <= 8'd0; mf_cur  <= 8'd0; mr_cur <= 8'd0; rs_cur <= 8'd0;
             ips_sub <= 20'd0; rb_sub <= 19'd0; rw_sub <= 19'd0; mx_sub <= 19'd0; tx_sub <= 19'd0;
+            mm_sub  <= 19'd0; mf_sub <= 19'd0; mr_sub <= 19'd0; rs_sub <= 19'd0;
             fps_disp <= 8'd0; ips_disp <= 8'd0; rb_disp <= 8'd0; rw_disp <= 8'd0; mx_disp <= 8'd0; tx_disp <= 8'd0;
+            mm_disp  <= 8'd0; mf_disp  <= 8'd0; mr_disp <= 8'd0; rs_disp <= 8'd0;
         end else begin
             disp_page_q <= display_page;
             if (sec_tick) begin
@@ -83,8 +96,14 @@ module gm1_perf_hud (
                 rw_disp  <= rw_cur;
                 mx_disp  <= mx_cur;
                 tx_disp  <= tx_cur;
+                mm_disp  <= mm_cur;
+                mf_disp  <= mf_cur;
+                mr_disp  <= mr_cur;
+                rs_disp  <= rs_cur;
                 fps_cur  <= 8'd0; ips_cur <= 8'd0; rb_cur <= 8'd0; rw_cur <= 8'd0; mx_cur <= 8'd0; tx_cur <= 8'd0;
+                mm_cur   <= 8'd0; mf_cur  <= 8'd0; mr_cur <= 8'd0; rs_cur <= 8'd0;
                 ips_sub  <= 20'd0; rb_sub <= 19'd0; rw_sub <= 19'd0; mx_sub <= 19'd0; tx_sub <= 19'd0;
+                mm_sub   <= 19'd0; mf_sub <= 19'd0; mr_sub <= 19'd0; rs_sub <= 19'd0;
             end else begin
                 sec_cnt <= sec_cnt + 26'd1;
 
@@ -109,6 +128,22 @@ module gm1_perf_hud (
                 if (tex_wait_lvl) begin
                     if (tx_sub == PCT_STEP) begin tx_sub <= 19'd0; tx_cur <= bcd_inc(tx_cur); end
                     else tx_sub <= tx_sub + 19'd1;
+                end
+                if (mp_main_lvl) begin
+                    if (mm_sub == PCT_STEP) begin mm_sub <= 19'd0; mm_cur <= bcd_inc(mm_cur); end
+                    else mm_sub <= mm_sub + 19'd1;
+                end
+                if (mp_fast_lvl) begin
+                    if (mf_sub == PCT_STEP) begin mf_sub <= 19'd0; mf_cur <= bcd_inc(mf_cur); end
+                    else mf_sub <= mf_sub + 19'd1;
+                end
+                if (mp_rom_lvl) begin
+                    if (mr_sub == PCT_STEP) begin mr_sub <= 19'd0; mr_cur <= bcd_inc(mr_cur); end
+                    else mr_sub <= mr_sub + 19'd1;
+                end
+                if (setup_lvl) begin
+                    if (rs_sub == PCT_STEP) begin rs_sub <= 19'd0; rs_cur <= bcd_inc(rs_cur); end
+                    else rs_sub <= rs_sub + 19'd1;
                 end
             end
         end
@@ -136,18 +171,18 @@ module gm1_perf_hud (
         end
     end
 
-    // ---- HUD box: 20 chars x 2 rows, each cell 8x16 px (2x scaled 3x5 font) at (x=8..167, y=8..39) ----
-    // Character cell: col = (vx - 8) >> 3 (0..19), row = (vy - 8) >> 4 (0..1)
+    // ---- HUD box: 20 chars x 3 rows, each cell 8x16 px (2x scaled 3x5 font) at (x=8..167, y=8..55) ----
+    // Character cell: col = (vx - 8) >> 3 (0..19), row = (vy - 8) >> 4 (0..2)
     // Inside cell: gx = ((vx - 8) & 7) >> 1 (0..3, font is 0..2, 3 is spacing)
     //              gy = ((vy - 8) & 15) >> 1 (0..7, font is 1..5, 0/6/7 are padding)
     wire in_hud_x = (vx >= 10'd8) && (vx < 10'd168);
-    wire in_hud_y = (vy >= 9'd8)  && (vy < 9'd40);
+    wire in_hud_y = (vy >= 9'd8)  && (vy < 9'd56);
     wire in_hud   = enable && de_i && in_hud_x && in_hud_y;
 
     wire [7:0] hx = vx[7:0] - 8'd8;
     wire [5:0] hy = vy[5:0] - 6'd8;
     wire [4:0] ch_col = hx[7:3];     // 0..19
-    wire       ch_row = hy[4];       // 0..1
+    wire [1:0] ch_row = hy[5:4];     // 0..2
     wire [1:0] px_x   = hx[2:1];     // 0..3 (glyph uses 0..2)
     wire [2:0] px_y   = hy[3:1];     // 0..7 (glyph uses 1..5)
 
@@ -158,7 +193,7 @@ module gm1_perf_hud (
     reg [4:0] ch;
     always @* begin
         ch = C_SPC;
-        if (!ch_row) begin
+        if (ch_row == 2'd0) begin
             // Row 0: "FPS:XX IPS:XX RB:XX "
             case (ch_col)
                 5'd0:  ch = C_F;
@@ -180,7 +215,7 @@ module gm1_perf_hud (
                 5'd18: ch = {1'b0, rb_disp[3:0]};
                 default: ch = C_SPC;
             endcase
-        end else begin
+        end else if (ch_row == 2'd1) begin
             // Row 1: "RW:XX  MP:XX  TX:XX "
             case (ch_col)
                 5'd0:  ch = C_R;
@@ -198,6 +233,27 @@ module gm1_perf_hud (
                 5'd16: ch = C_CLN;
                 5'd17: ch = {1'b0, tx_disp[7:4]};
                 5'd18: ch = {1'b0, tx_disp[3:0]};
+                default: ch = C_SPC;
+            endcase
+        end else if (ch_row == 2'd2) begin
+            // Row 2: "M:XX F:XX R:XX S:XX "
+            case (ch_col)
+                5'd0:  ch = C_M;
+                5'd1:  ch = C_CLN;
+                5'd2:  ch = {1'b0, mm_disp[7:4]};
+                5'd3:  ch = {1'b0, mm_disp[3:0]};
+                5'd5:  ch = C_F;
+                5'd6:  ch = C_CLN;
+                5'd7:  ch = {1'b0, mf_disp[7:4]};
+                5'd8:  ch = {1'b0, mf_disp[3:0]};
+                5'd10: ch = C_R;
+                5'd11: ch = C_CLN;
+                5'd12: ch = {1'b0, mr_disp[7:4]};
+                5'd13: ch = {1'b0, mr_disp[3:0]};
+                5'd15: ch = C_S;
+                5'd16: ch = C_CLN;
+                5'd17: ch = {1'b0, rs_disp[7:4]};
+                5'd18: ch = {1'b0, rs_disp[3:0]};
                 default: ch = C_SPC;
             endcase
         end
