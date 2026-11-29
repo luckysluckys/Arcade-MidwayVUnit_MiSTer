@@ -1,7 +1,7 @@
 # Αποφάσεις & Κατάσταση Έργου — Arcade-MidwayVUnit_MiSTer
 
 **Δημιουργός:** ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ  
-**Τρέχουσα έκδοση:** `v0.3.0` (υπό cloud compilation Quartus 17.0.2)  
+**Τρέχουσα έκδοση:** `v0.3.0` (Build `#46251711848`, παραδόθηκε για δοκιμή σε DE10-Nano)  
 **Αποθετήριο:** `https://github.com/luckysluckys/Arcade-MidwayVUnit_MiSTer`
 
 ---
@@ -36,7 +36,12 @@
    - Timeout 255 clocks στον `hud_rwait` ώστε το `RW` να μετρά μόνο ενεργό poll spin στο `0x980082`.
    - 3η γραμμή `M:XX F:XX R:XX S:XX` (Main / Fast / ROM pause % + 3D polygon Setup %).
 4. **OSD Toggle `Pacing: Real-Time / Smooth` (`quartus/gm1_emu.sv`, `c31_guest_gate.sv`):** `status[18]` (προεπιλογή `Real-Time`), με επιλογή `Smooth` cycle-locked pacing.
-5. **Verilator Verification (`v0.3.0`):** Full `gm1_core` lint PASS + 5/5 bit-exact CPU/ROM/Pacing tests PASS + 3-line HUD ASCII render PASS.
+5. **Quartus 17.0.2 Build `#46251711848` (commit `3303a1b`, Seed 1):**
+   - Πόροι: `38,832 / 41,910 ALMs (93%)`, `475 / 553 M10K (86%)`, `49 / 112 DSPs (44%)`, `34,350` registers.
+   - Timing: Core 50 MHz (`emu|pll`) **θετικό slack σε όλα τα 4 corners** (Setup **`+0.966 ns`** @100°C, **`+0.607 ns`** @-40°C, 0.0 ns TNS — το καθαρότερο core timing μέχρι τώρα!). 0 Hold/Recovery/Removal/MPW/SDRAM-IO violations.
+   - Μοναδικό οριακό: `-0.094 ns` @100°C / `-0.363 ns` @-40°C μόνο στο framework HDMI scaler `pll_hdmi` (`ascal`), δεν αφορά τον V-Unit core.
+   - RBF SHA-256: `a147e8b604ebd95796360cb2d4736dd62f22b890e3ec63744e56efbb00456e67` (`midway_vunit_20261129.rbf`).
+6. **Verilator Verification (`v0.3.0`):** Full `gm1_core` lint PASS + 5/5 bit-exact CPU/ROM/Pacing tests PASS + 3-line HUD ASCII render PASS.
 
 ---
 
