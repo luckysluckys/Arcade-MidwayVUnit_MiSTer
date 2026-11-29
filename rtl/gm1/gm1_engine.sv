@@ -23,7 +23,8 @@ module gm1_engine #(
     parameter integer TEXTURE_FILL_DEPTH=4,
     parameter integer TEXTURE_NEXT_LINE=1,
     parameter integer NUM_MAIN_PAGES=128,   // ladder rung 3c (see gm1_board.sv)
-    parameter integer NUM_ROM_PAGES=16   // ladder rung 1b (see gm1_board.sv)
+    parameter integer NUM_FAST_PAGES=64,    // v0.2.0: 64 KB Fast RAM cache
+    parameter integer NUM_ROM_PAGES=32      // v0.2.0: 32 KB 4-way ROM cache
 ) (
     input  wire clk, reset,
     input  wire guest_run_enable,
@@ -74,7 +75,7 @@ module gm1_engine #(
     output wire [79:0] irq_diag,                    // r10 status page 2 (gm1_board.sv)
     output wire [95:0] render_diag,                 // r11 status page 3 (gm1_board.sv)
     output wire [255:0] perf_diag,                  // 2026-09-23 race-speed counters (gm1_board.sv, status mirror 11..14)
-    output wire        hud_retire, hud_rbusy, hud_rwait, hud_texwait, // live 1-bit HUD pulses/levels
+    output wire        hud_retire, hud_rbusy, hud_rwait, hud_texwait, hud_mempause, // live 1-bit HUD pulses/levels
     output wire        rumble_pos_we, rumble_mode_we,   // r21 rumble snoops (gm1_board.sv)
     output wire        wheel_board_we,                  // r23 FFB wheel board write (gm1_board.sv)
     input  wire [1:0]  game,                            // r24 family core (gm1_family_io.sv)
@@ -172,7 +173,7 @@ module gm1_engine #(
     gm1_board #(.VUNIT_QUEUE_DEPTH(VUNIT_QUEUE_DEPTH), .WIDTH(WIDTH), .HEIGHT(HEIGHT),
         .PRIVATE_TEXTURE_SERVICE(PRIVATE_TEXTURE_SERVICE), .REGISTER_VIEW(REGISTER_VIEW),
         .ADC_CONVERSION_GUEST_STEPS(ADC_CONVERSION_GUEST_STEPS),
-        .NUM_MAIN_PAGES(NUM_MAIN_PAGES), .NUM_ROM_PAGES(NUM_ROM_PAGES)) board (
+        .NUM_MAIN_PAGES(NUM_MAIN_PAGES), .NUM_FAST_PAGES(NUM_FAST_PAGES), .NUM_ROM_PAGES(NUM_ROM_PAGES)) board (
         .clk(clk), .reset(memory_reset), .run_enable(board_guest_run), .bus_run_enable(bus_run_enable), .boot_pc(boot_pc),
         .sd_req(sd_req), .sd_we(sd_we), .sd_burst(sd_burst), .sd_addr(sd_addr), .sd_wdata(sd_wdata),
         .sd_ack(sd_ack), .sd_rdata(sd_rdata),
@@ -196,7 +197,7 @@ module gm1_engine #(
         .dcs_latch_we(dcs_latch_we), .dcs_latch_data(dcs_latch_data), .dcs_run(dcs_run),
         .cpu_fault(cpu_fault), .cpu_pc(cpu_pc), .instructions(instructions),
         .ext_unmapped_seen(ext_unmapped_seen), .int0_seen(int0_seen), .irq_diag(irq_diag), .render_diag(render_diag), .perf_diag(perf_diag),
-        .hud_retire(hud_retire), .hud_rbusy(hud_rbusy), .hud_rwait(hud_rwait), .hud_texwait(hud_texwait),
+        .hud_retire(hud_retire), .hud_rbusy(hud_rbusy), .hud_rwait(hud_rwait), .hud_texwait(hud_texwait), .hud_mempause(hud_mempause),
         .rumble_pos_we(rumble_pos_we), .rumble_mode_we(rumble_mode_we), .wheel_board_we(wheel_board_we), .rumble_data(rumble_data),
         .game(game), .mister_rtc(mister_rtc), .cmos_alt_addr(cmos_alt_addr), .cmos_alt_q(cmos_alt_q)
     );

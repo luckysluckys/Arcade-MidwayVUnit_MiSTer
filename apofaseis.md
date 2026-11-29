@@ -1,28 +1,47 @@
 # Αποφάσεις & Κατάσταση Έργου — Arcade-MidwayVUnit_MiSTer
 
 **Δημιουργός:** ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ  
-**Τρέχουσα έκδοση:** `v0.1.0` (`midway_vunit_20261128.rbf`, Quartus 17.0.2 Seed 1)  
+**Τρέχουσα έκδοση:** `v0.2.0` (υπό cloud compilation Quartus 17.0.2)  
 **Αποθετήριο:** `https://github.com/luckysluckys/Arcade-MidwayVUnit_MiSTer`
 
 ---
 
-## Τι άλλαξε (`v0.0.1-baseline` → `v0.1.0`)
-1. **Pipelined DDR3 Mux & Adapter (`avalon_shared_mux.sv`, `mister_ddram_adapter.sv`):** Καταργήθηκε το serial blocking (1 read burst τη φορά) και τα 3–4 dead cycles ανά transaction. Πλέον υποστηρίζονται πολλαπλά outstanding read bursts (έως 56 beats εν πτήσει, 8-entry read-order queue) και back-to-back 1-cycle writes παράλληλα με reads.
-2. **64-byte Texture Cache Lines (`gm1_engine.sv`, `vunit_flat_raster.sv`):** `512 × 8 beats` αντί `1024 × 4 beats` (ίδια 32 KB M10K μνήμη, -37% DDR3 texture reads, εξοικονόμηση ~512 FFs / ~500 ALMs). Συνολική επιτάχυνση 3D rasterizer σε Verilator: **2.91× – 2.99×** (`Heavy 1000q: 92.91 ms → 31.05 ms`, `muxStall: 75.9% → 0.2%`).
-3. **Αποσύνδεση `memory_physical_wait` + Γρήγορες εγγραφές `0x600000` (`gm1_engine.sv`, `gm1_board.sv`):** Τα 3D framebuffer writes δεν παγώνουν πλέον το `bus_run_enable` του CPU και τα 15-word staging writes δεν περιμένουν `ext_sync` (επιτάχυνση V-Unit polygon submit **2.11×**).
-4. **16-entry MLAB Posted Write FIFO (`c31_page_cache.sv`):** Εξαλείφθηκαν τα CPU stalls σε bursts RAM stores με πλήρη read-miss coherency (PASS με 0 errors σε Verilator).
-5. **On-Screen Performance HUD (`gm1_perf_hud.sv`, OSD `Perf HUD: On/Off`):** Live εμφάνιση `FPS`, `IPS`, `RB%`, `RW%`, `MX%`, `TX%` στην επάνω αριστερή γωνία (default `On`).
-6. **Quartus 17.0.2 Cloud Build (`Run #46198364732` — ΕΠΙΤΥΧΙΑ σε 29m14s, Seed 1):**
-   - **ALMs:** `37,881 / 41,910 (90%)` (μείωση κατά **1,852 ALMs** από το ~95% baseline `r30`!)
-   - **RAM Blocks:** `395 / 553 (71%)` | **DSPs:** `49 / 112 (44%)` | **Registers:** `32,794`
-   - **Timing:** 0 Hold / Recovery / Removal / Min-Pulse-Width / SDRAM I/O violations σε όλα τα 4 corners. Minor Slow 100°C Setup `-0.468 ns` στον 50 MHz core clock (48.85 MHz @ 100°C worst-case silicon, απολύτως ασφαλές για δοκιμή σε κανονικό DE10-Nano).
-   - **RBF SHA-256:** `c906dc1d0fed602786c78608ec488b0513ec08f84d080d88a8f00b47b932fe27`
+## Πραγματικές Μετρήσεις DE10-Nano (`v0.1.0`, HDMI 1080p)
+| Παιχνίδι | FPS | `IPS` (MIPS) | `RB` (3D busy) | `RW` | `MX` (DDR3 mux) | `TX` (Texel) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Cruis'n World** | **27–29** | **15** | 38% | 42% | **00%** | **08%** |
+| **Cruis'n USA** | **14–19** | **13** | 45% | 72% | **00%** | **08%** |
+| **Off Road Challenge** | **15–29** | **09** | 38% | 46% | **00%** | **08%** |
+
+**Συμπέρασμα:** Το DDR3 & 3D rasterizer bottleneck λύθηκε πλήρως στη `v0.1.0` (`MX: 00%`, `TX: 08%`). Το μοναδικό εναπομείναν bottleneck και στα 3 παιχνίδια ήταν ο **TMS320C31 CPU & CPU Memory Tier** (ειδικά η uncached Fast RAM `0x400000` και τα CPU cycles σε loads/stores).
+
+---
+
+## Τι άλλαξε (`v0.1.0` → `v0.2.0`)
+1. **64 KB 4-Way Fast RAM Cache + Fetch Port (`c31_memory_p3.sv`, `c31_memory_fp.sv`, `gm1_board.sv`, `gm1_engine.sv`):** Η Fast RAM (`0x400000–0x41ffff`) έφυγε από το αργό uncached SDRAM path (`is_sddirect`) και απέκτησε 64-page 4-way cache (`u_fast`, +64 M10K) με 16-entry MLAB Posted Write FIFO και lookahead Fetch Port (`FETCH_MAP=2`).
+2. **32 KB 4-Way ROM Cache (`c31_memory_p3.sv`):** Διπλασιασμός `NUM_ROM_PAGES` από `16` σε `32` (`WAYS=4`, +16 M10K).
+3. **1-Cycle Posted V-Unit Staging Write `0x600000` (`c31_memory_p3.sv`):** Προσθήκη `T_EXT_POST` με αυστηρή σειρά πριν το `0x980083` commit trigger.
+4. **Επέκταση `EARLY_EA` & `la_wrskip` (`c31_core.sv`):**
+   - `la_rdskip` πλέον και για pre/post-inc/dec (`*++ARn`, `*--ARn`, `*ARn++`, `*ARn--`).
+   - `la_wrskip` (`S_SAMPLE`/`S_RETIRE → S_WR`) για απλά `STI`/`STF` stores (χωρίς περιττό κύκλο `S_EX`).
+   - Σε Verilator: V-Unit 15× `STI` στο `0x600000` έπεσε σε **`1.95 clk/H1` (`25.7 MIPS`, 100%+ real-time)**.
+5. **Ενεργοποίηση `READ_OVERLAP = 1` (`gm1_board.sv`, `c31_core.sv`):** Overlap 2nd-operand reads σε parallel/3-op εντολές (`LDI||LDI`, `LDF||LDF`, `ADDI3`, `MPYF3`, `ADDF3`) με ασφαλές registered `rd1_ealo_valid` gating.
+6. **Αναβάθμιση Performance HUD (`gm1_perf_hud.sv`, `gm1_board.sv`, `gm1_core.sv`):** Αντικατάσταση `MX` με **`MP`** (`guest_pause` % = CPU memory/SDRAM/bus stall) και καθαρό `RW` (μόνο `0x980082`).
+7. **Verilator Verification (`v0.2.0`):** Full `gm1_core` lint PASS + 4/4 bit-exact & backpressure tests PASS (0 errors).
+
+---
+
+## Ιστορικό (`v0.0.1-baseline` → `v0.1.0`)
+- Pipelined DDR3 Mux & Adapter (`avalon_shared_mux.sv`, `mister_ddram_adapter.sv`), 64-byte Texture Cache Lines (`512×8`), αποσύνδεση `memory_physical_wait`, fast `0x600000` writes, 16-entry MLAB Posted Write FIFO, On-Screen Performance HUD.
+- Quartus 17.0.2 Build `#46198364732` (Seed 1): `37,881 / 41,910 ALMs (90%)`, `395 / 553 M10K (71%)`, `49 / 112 DSPs (44%)`, 0 Hold/SDRAM-IO violations.
+
+---
 
 ## Συμφωνημένα
-- **Στόχος:** Πλήρης arcade ταχύτητα χωρίς slowdowns σε *Cruis'n USA*, *Cruis'n World* και *Off Road Challenge* (HDMI 1080p, DE10-Nano).
-- **Παράδοση:** Έτοιμο `.zip` (`MidwayVUnit-MiSTer-v0.1.0.zip`) με `.rbf`, τα 3 `.mra` (`[Pavlidis]`, `<rbf>midway_vunit</rbf>`), `CHANGELOG.md`, `apofaseis.md` και reports (χωρίς ROMs), δημιουργός **ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ**.
+- **Στόχος:** Πλήρης arcade ταχύτητα (~29 FPS) χωρίς slowdowns σε *Cruis'n USA*, *Cruis'n World* και *Off Road Challenge* (HDMI 1080p, DE10-Nano).
+- **Παράδοση:** Έτοιμο `.zip` (`MidwayVUnit-MiSTer-vX.Y.Z.zip`) με `.rbf`, τα 3 `.mra` (`[Pavlidis]`, `<rbf>midway_vunit</rbf>`), `CHANGELOG.md`, `apofaseis.md` και reports (χωρίς ROMs), δημιουργός **ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ**.
 
 ## Ανοιχτά
-- Δοκιμή της `v0.1.0` στο πραγματικό MiSTer DE10-Nano και καταγραφή των τιμών του **Perf HUD** (`FPS`, `IPS`, `RB`, `RW`, `MX`, `TX`) σε *Cruis'n USA*, *Cruis'n World* και *Off Road Challenge* (ειδικά σε σημεία με πολλά αυτοκίνητα).
-- Κλείσιμο του minor Slow Setup slack (`-0.468 ns` → `> 0 ns` σε όλα τα 4 corners) με βάση το critical path.
-- Επόμενος γύρος βελτιστοποιήσεων (`v0.2.0` — π.χ. 100 MHz DDRAM domain ή CPU load/store pipeline) βάσει των πραγματικών μετρήσεων HUD.
+- Ολοκλήρωση Quartus 17.0.2 cloud build της `v0.2.0` και έλεγχος ALM/M10K/4-corner STA timing.
+- Δοκιμή της `v0.2.0` στο πραγματικό MiSTer DE10-Nano και καταγραφή των νέων μετρήσεων HUD (`FPS`, `IPS`, `RB`, `RW`, `MP`, `TX`) και για τα 3 παιχνίδια.
+- Αν το `MP` παραμείνει υψηλό (`>10%`) στη `v0.2.0`: αναβάθμιση `gm1_sdram` σε 100 MHz ή επέκταση `NUM_MAIN_PAGES` στην `v0.3.0`.

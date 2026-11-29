@@ -1326,20 +1326,26 @@ module c31_core #(
     // No EA input changes inside an instruction before S_RETIRE (rman is written in S_RETIRE, S_PRO, S_SAMPLE and the
     // interrupt entry; bkmask the clock after S_RETIRE; ir and dc_* at fetch). Write data stays combinational.
     logic [23:0] rq_ea, rq_ealo, rq_wr_addr;
+    logic        rq_ea_bad, rq_ealo_bad, rd1_ealo_valid;
     // Only the already decoded second operand of this instruction, with no side effects.
+    // v0.2.0 (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ): gate by registered rd1_ealo_valid (0 on first S_RD1 clock after
+    // la_rdskip so stale rq_ealo from previous instruction is never pre-issued), drop combinational
+    // cur_ea_bad (covered by registered rq_ea_bad), and include cached Fast RAM (0x400000-0x41ffff).
     assign read_ahead_addr = rq_ealo;
-    assign read_ahead_valid = state == S_RD1 && has_read2 && !rq_ea_bad && !rq_ealo_bad && !cur_ea_bad &&
+    assign read_ahead_valid = state == S_RD1 && has_read2 && rd1_ealo_valid && !rq_ea_bad && !rq_ealo_bad &&
         (rq_ealo <= 24'h01ffff || rq_ealo >= 24'hc00000 ||
+         (rq_ealo >= 24'h400000 && rq_ealo <= 24'h41ffff) ||
          (rq_ealo >= 24'h809800 && rq_ealo <= 24'h809fff));
-    logic        rq_ea_bad, rq_ealo_bad;
     always_ff @(posedge clk) if (ce) begin
         // The select depends only on registered state, keeping the interrupt/fuse decision out of this datapath.
-        // Only la_rdskip can consume this early address; all other paths reload it in S_DISP before S_RD1.
-        rq_ea       <= (EARLY_EA != 0 && (state == S_SAMPLE || state == S_RETIRE)) ? la_read_ea : cur_ea;
-        rq_ea_bad   <= (EARLY_EA != 0 && (state == S_SAMPLE || state == S_RETIRE)) ? 1'b0 : cur_ea_bad;
-        rq_ealo     <= ealo_addr;
-        rq_ealo_bad <= ealo_unimpl | ealo_ill;
-        rq_wr_addr  <= (dc_class==C_PAR) ? par_wr_addr : wr_addr;
+        // Only la_rdskip/la_wrskip can consume these early addresses; all other paths reload them in S_DISP/S_EX.
+        rq_ea          <= (EARLY_EA != 0 && (state == S_SAMPLE || state == S_RETIRE)) ? la_read_ea : cur_ea;
+        rq_ea_bad      <= (EARLY_EA != 0 && (state == S_SAMPLE || state == S_RETIRE)) ? 1'b0 : cur_ea_bad;
+        rq_ealo        <= ealo_addr;
+        rq_ealo_bad    <= ealo_unimpl | ealo_ill;
+        rd1_ealo_valid <= !(state == S_SAMPLE || state == S_RETIRE);
+        rq_wr_addr     <= (EARLY_EA != 0 && (state == S_SAMPLE || state == S_RETIRE)) ? la_read_ea :
+                          ((dc_class==C_PAR) ? par_wr_addr : wr_addr);
     end
 
     // ================= interrupt check (check_irqs, cpp:814-848) =================
@@ -1630,17 +1636,20 @@ module c31_core #(
     // MAME ipp:35 DIRECT, 885-899 displacement +/- without writeback, 1147-1151 *AR.
     // A retiring writer of this AR refuses the shortcut; the ordinary S_DISP reads its committed value.
     // This avoids adding a result -> AR-forward -> EA-add path to the retiring instruction.
-    // Select exactly the first-read descriptor, including parallel POPST's low descriptor.
-    wire la_read_hi = (dn_class == C_PAR) ? (dn_pstruct != PS_POPST) : dn_rd1_hi;
+    // Select the first-read descriptor (including parallel POPST's low descriptor) or simple store (STI/STF) descriptor.
+    // v0.2.0 (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ): extend EARLY_EA to pre/post-inc/dec modes (02,03,04,05,0c,0d,14,15) whose
+    // AR writeback already happens in S_RD1/S_WR, and add la_wrskip (S_SAMPLE/S_RETIRE -> S_WR) for STI/STF.
+    wire la_read_hi = dn_store ? 1'b1 : ((dn_class == C_PAR) ? (dn_pstruct != PS_POPST) : dn_rd1_hi);
     wire [4:0] la_read_mode = la_read_hi ? la_ir[15:11] : la_ir[7:3];
     wire [4:0] la_read_ar = 5'd8 + {2'd0, (la_read_hi ? la_ir[10:8] : la_ir[2:0])};
     wire [23:0] la_read_base = rman[la_read_ar][23:0];
-    wire [23:0] la_read_delta = ((dn_class == C_PAR) || dn_rd1_disp1) ? 24'd1 : {16'd0, la_ir[7:0]};
-    wire [23:0] la_read_indirect = (la_read_mode == 5'h00) ? la_read_base + la_read_delta :
-                                    (la_read_mode == 5'h01) ? la_read_base - la_read_delta : la_read_base;
-    wire la_read_direct = (dn_class != C_PAR) && dn_rd1_direct;
+    wire [23:0] la_read_delta = (!dn_store && ((dn_class == C_PAR) || dn_rd1_disp1)) ? 24'd1 : {16'd0, la_ir[7:0]};
+    wire [23:0] la_read_indirect = (la_read_mode == 5'h00 || la_read_mode == 5'h02) ? la_read_base + la_read_delta :
+                                    (la_read_mode == 5'h01 || la_read_mode == 5'h03) ? la_read_base - la_read_delta : la_read_base;
+    wire la_read_direct = dn_store ? dn_store_dir : ((dn_class != C_PAR) && dn_rd1_direct);
     wire [23:0] la_read_ea = la_read_direct ? {rman[TMR_DP][7:0], la_ir[15:0]} : la_read_indirect;
-    wire la_read_mode_ok = la_read_direct || ((la_read_mode == 5'h00) || (la_read_mode == 5'h01) || (la_read_mode == 5'h18));
+    wire la_read_postinc = (la_read_mode[4:3] != 2'b11) && (la_read_mode[2:1] == 2'b10); // 04,05,0c,0d,14,15 (*AR++/*AR--)
+    wire la_read_mode_ok = la_read_direct || (la_read_mode <= 5'h03) || la_read_postinc || (la_read_mode == 5'h18);
     wire la_read_hazard = fw_on && !la_read_direct &&
                            ((wr_result_eff && dreg_f == la_read_ar) ||
                             (k_float && fdreg == la_read_ar) ||
@@ -1648,6 +1657,8 @@ module c31_core #(
     wire la_rdskip = (EARLY_EA != 0) && dn_n1 &&
                      (dn_class != C_ILLEGAL) && (dn_class != C_UNIMPL) &&
                      !(dn_class == C_FLOAT && dn_fkind == FK_LDFC) &&
+                     la_read_mode_ok && !la_read_hazard;
+    wire la_wrskip = (EARLY_EA != 0) && dn_store && !la_rf_la &&
                      la_read_mode_ok && !la_read_hazard;
     // Compute the possible fused retirement charge in parallel with fuse_static.
     // An eligible fusion is in S_RETIRE and excludes irq_add4, so this is the
@@ -1805,6 +1816,7 @@ module c31_core #(
                             // the AR write-back latches are already clear (every retire clears them)
                             if (la_exskip_c)      state <= S_RETIRE;   // stage 5b2: operands loaded this clock
                             else if (la_rdskip)   state <= S_RD1;
+                            else if (la_wrskip)   state <= S_WR;
                             else if (la_nodisp_c) state <= S_EX;
                             else                  state <= S_DISP;
                         end else state <= S_PRO;
@@ -2093,6 +2105,7 @@ module c31_core #(
                             ir <= la_ir; fetch_armed <= 1'b1; irq_state <= irq_level;
                             if (fuse_skip)        state <= S_RETIRE;
                             else if (la_rdskip)   state <= S_RD1;
+                            else if (la_wrskip)   state <= S_WR;
                             else if (la_nodisp_c) state <= S_EX;
                             else                  state <= S_DISP;
                         end

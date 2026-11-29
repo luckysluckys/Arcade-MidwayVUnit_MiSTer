@@ -36,8 +36,9 @@ module gm1_board #(
     // 2026-09-23 r17: 1 = guest time (raster/INT0, C31 timers, ADC, DCS events) runs at REAL time, as on the board.
     parameter integer GUEST_REAL_TIME = 1,
     parameter integer ADC_CONVERSION_GUEST_STEPS = 1000,
-    parameter integer NUM_MAIN_PAGES = 128,   // ladder rung 3c 2026-09-22: 172 -> 128. The 172-way tag compare + fetch-map move-to-front was the worst path (Slow 100C -0.257 ns, build gm1-quartus-20260922T162714815764500Z); garage and race clocks are IDENTICAL at 172/128/96.
-    parameter integer NUM_ROM_PAGES = 16,   // ladder rung 1b 2026-09-22: 109 -> 16, ROM misses compulsory (garage G2 byte-identical, 11 misses both)
+    parameter integer NUM_MAIN_PAGES = 128,   // ladder rung 3c
+    parameter integer NUM_FAST_PAGES = 64,    // v0.2.0: 64 KB Fast RAM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
+    parameter integer NUM_ROM_PAGES  = 32,    // v0.2.0: 32 KB 4-way ROM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
     parameter integer NOW_BITS = 48
 ) (
     input  wire         clk,
@@ -124,7 +125,7 @@ module gm1_board #(
     // 2026-09-23 race-speed counters (status mirror words 11..14, see bandwidth/gm1/ladder/perf_counters.py):
     // {nframes_sum[31:0], frametime_last[31:0], iters[31:0], iters_ge3[31:0], rbusy_clk[63:0], render_wait_clk[63:0]}
     output wire [255:0] perf_diag,
-    output wire         hud_retire, hud_rbusy, hud_rwait, hud_texwait,
+    output wire         hud_retire, hud_rbusy, hud_rwait, hud_texwait, hud_mempause,
     // 2026-09-23 r21 rumble: C31 writes to WHEELPOS (0x00EA78) and _MODE (0x00C8F5) (WHEEL.ASM NUWHEEL, ROM word 0xAFF2)
     output wire         rumble_pos_we, rumble_mode_we,
     // r23 FFB wheels: C31 write to the wheel board 0x995000 (midvunit.cpp wheel_board_w; data = rumble_data)
@@ -197,7 +198,10 @@ module gm1_board #(
     // ladder rung 3: READ_OVERLAP=0. With it on, the first-read preissue ran core decode (ir) -> read_ahead_addr -> the
     // 172-way main-cache tag compare -> page-RAM clock enable in one clock: Slow 100C -7.824 ns
     // (build/gm1-quartus-20260922T153625410917000Z). Garage100k 410,587 (on) vs 425,098 (off) vs rung 2 436,715.
-    c31_memory_fp #(.READ_OVERLAP(0), .NUM_MAIN_PAGES(NUM_MAIN_PAGES), .NUM_ROM_PAGES(NUM_ROM_PAGES)) u_mem (
+    // v0.2.0 (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ): READ_OVERLAP=1 is safe at 50 MHz with registered rq_ealo,
+    // rd1_ealo_valid gating, and 4-way set-associative main/fast/ROM caches.
+    c31_memory_fp #(.READ_OVERLAP(1), .NUM_MAIN_PAGES(NUM_MAIN_PAGES), .NUM_FAST_PAGES(NUM_FAST_PAGES),
+                    .NUM_ROM_PAGES(NUM_ROM_PAGES)) u_mem (
         .clk(clk), .ce(1'b1), .rst(reset),
         .read_ahead_valid(c_read_ahead && core_ce), .read_ahead_addr(c_read_ahead_addr),
         .bus_valid(c_bus_valid), .bus_write(c_bus_write), .bus_fetch(c_bus_kind == 3'd0),
@@ -424,7 +428,7 @@ module gm1_board #(
     // NFRAMES (0x00C95F) is written once per loop iteration (2 = on pace, >= 3 = a missed vblank); FRAMETIME (0x00C966)
     // is the C31 timer count at the flip.
     reg [63:0] p_rwait, p_rbusy; reg [31:0] p_iters, p_ge3, p_nfsum, p_ftlast; reg p_rwait_on;
-    wire p_poll = ext_valid && ext_ready && !ext_write && (ext_addr == 24'h980082 || ext_addr == 24'h980083);
+    wire p_poll = ext_valid && ext_ready && !ext_write && (ext_addr == 24'h980082);
     wire p_cwr  = c_bus_valid && c_bus_ready && c_bus_write;
     always @(posedge clk) begin
         if (reset) begin
@@ -442,10 +446,11 @@ module gm1_board #(
         end
     end
     assign perf_diag = {p_nfsum, p_ftlast, p_iters, p_ge3, p_rbusy, p_rwait};
-    assign hud_retire  = retire;
-    assign hud_rbusy   = renderer_busy || queue_nonempty;
-    assign hud_rwait   = p_rwait_on;
-    assign hud_texwait = (render_attr[5:0] == 6'd41) || (render_attr[5:0] == 6'd42);
+    assign hud_retire   = retire;
+    assign hud_rbusy    = renderer_busy || queue_nonempty;
+    assign hud_rwait    = p_rwait_on;
+    assign hud_texwait  = (render_attr[5:0] == 6'd41) || (render_attr[5:0] == 6'd42);
+    assign hud_mempause = guest_pause;
     assign rumble_pos_we  = p_cwr && c_bus_addr == 24'h00ea78;
     assign rumble_mode_we = p_cwr && c_bus_addr == 24'h00c8f5;
     assign wheel_board_we = p_cwr && c_bus_addr == 24'h995000;

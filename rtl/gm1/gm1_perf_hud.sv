@@ -181,7 +181,7 @@ module gm1_perf_hud (
                 default: ch = C_SPC;
             endcase
         end else begin
-            // Row 1: "RW:XX  MX:XX  TX:XX "
+            // Row 1: "RW:XX  MP:XX  TX:XX "
             case (ch_col)
                 5'd0:  ch = C_R;
                 5'd1:  ch = C_W;
@@ -189,7 +189,7 @@ module gm1_perf_hud (
                 5'd3:  ch = {1'b0, rw_disp[7:4]};
                 5'd4:  ch = {1'b0, rw_disp[3:0]};
                 5'd7:  ch = C_M;
-                5'd8:  ch = C_X;
+                5'd8:  ch = C_P;
                 5'd9:  ch = C_CLN;
                 5'd10: ch = {1'b0, mx_disp[7:4]};
                 5'd11: ch = {1'b0, mx_disp[3:0]};

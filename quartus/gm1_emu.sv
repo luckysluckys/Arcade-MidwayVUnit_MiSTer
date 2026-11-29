@@ -40,7 +40,7 @@ module emu (
         "J1,Gas,Brake,Shift Up,Shift Down,View 1,View 2,View 3,Radio,Coin,Start,Test,Service,Volume Up,Volume Down,Nitro;",
         "jn,None,None,R,L,Y,X,A,B,Select,Start;",   // r25 default pad map (see the controls block)
         // Bump this on EVERY revision.
-        "V,vunit-pavlidis-v0.1.0"
+        "V,vunit-pavlidis-v0.2.0"
     };
     wire clk_sys, clk_sdram_pin, pll_locked;
     wire [15:0] rumble_core;                       // r21 gm1_rumble output (clk_sys domain)

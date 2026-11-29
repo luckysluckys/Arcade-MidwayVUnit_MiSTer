@@ -16,7 +16,8 @@
 `default_nettype none
 module c31_memory_p3 #(
    parameter integer NUM_MAIN_PAGES = 128,   // ladder rung 3c
-   parameter integer NUM_ROM_PAGES  = 16,    // ladder rung 1b
+   parameter integer NUM_FAST_PAGES = 64,    // v0.2.0: 64 KB 4-way Fast RAM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
+   parameter integer NUM_ROM_PAGES  = 32,    // v0.2.0: 32 KB 4-way ROM cache (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ)
    parameter integer CMOS_WORDS     = 8192,
    parameter integer CMOS_ABITS     = 13,
    parameter integer FETCH_MAP      = 4
@@ -76,24 +77,28 @@ module c31_memory_p3 #(
    wire is_rom      = (req_addr >= 24'hc00000);
    wire is_cmos     = (req_addr >= 24'h9c0000) && (req_addr <= 24'h9c1fff);
    wire is_cmosprot = (req_addr == 24'h995020);
-   wire is_sddirect = is_fast || is_cmos;
+   wire is_sddirect = is_cmos;
    wire is_ext      = !(is_internal || is_main || is_fast || is_rom || is_cmos || is_cmosprot);
+   wire is_vunit_stage = req_write && (req_addr == 24'h600000);
    wire [10:0] iram_off = req_addr[10:0];
    wire cmos_wr_blocked = is_cmos && req_write && nvram_protected;
 
    // ---- owner-latched SDRAM arbiter signals ----
-   localparam [1:0] OWN_MAIN=2'd0, OWN_ROM=2'd1, OWN_SDD=2'd2;
+   localparam [1:0] OWN_MAIN=2'd0, OWN_ROM=2'd1, OWN_SDD=2'd2, OWN_FAST=2'd3;
    logic       sd_busy;  logic [1:0] sd_owner, grant;  logic grant_valid;
    logic       sd_cool;
    // Replies belong to the registered owner, never the next combinational grant.
    wire        ack_main = sd_ack && sd_busy && (sd_owner == OWN_MAIN);
+   wire        ack_fast = sd_ack && sd_busy && (sd_owner == OWN_FAST);
    wire        ack_rom  = sd_ack && sd_busy && (sd_owner == OWN_ROM);
    wire        ack_sdd  = sd_ack && sd_busy && (sd_owner == OWN_SDD);
 
    // ---- fetch port decode ----
    wire f_is_internal = (f_addr >= 24'h809800) && (f_addr <= 24'h809fff);
+   wire f_is_main     = (f_addr <= 24'h01ffff);
+   wire f_is_fast     = (f_addr >= 24'h400000) && (f_addr <= 24'h41ffff);
 
-   // ================= main / ROM page caches =================
+   // ================= main / fast / ROM page caches =================
    logic        main_acc, main_rspv, main_fast, main_pause;  logic [31:0] main_rdata;
    logic        main_sd_burst, main_sd_req, main_sd_we;  logic [23:0] main_sd_addr;  logic [31:0] main_sd_wdata;
    logic        main_f_hit, main_f_stale;  logic [31:0] main_f_rdata;
@@ -104,17 +109,33 @@ module c31_memory_p3 #(
       .req_wdata(req_wdata),
       .req_accept(main_acc), .rsp_valid(main_rspv), .rsp_fast(main_fast), .rsp_rdata(main_rdata),
       .busy_pause(main_pause),
-      .f_valid(f_valid && !f_is_internal), .f_addr(f_addr), .f_hit(main_f_hit), .f_rdata(main_f_rdata),
+      .f_valid(f_valid && f_is_main), .f_addr(f_addr), .f_hit(main_f_hit), .f_rdata(main_f_rdata),
       .f_stale(main_f_stale),
       .sd_burst(main_sd_burst), .sd_req(main_sd_req), .sd_we(main_sd_we), .sd_addr(main_sd_addr), .sd_wdata(main_sd_wdata),
       .sd_ack(ack_main), .sd_rdata(sd_rdata),
       .stat_hits(stat_main_hits), .stat_misses(stat_main_misses), .stat_pause_clocks());
 
+   logic        fast_acc, fast_rspv, fast_fast, fast_pause;  logic [31:0] fast_rdata;
+   logic        fast_sd_burst, fast_sd_req, fast_sd_we;  logic [23:0] fast_sd_addr;  logic [31:0] fast_sd_wdata;
+   logic        fast_f_hit, fast_f_stale;  logic [31:0] fast_f_rdata;
+   c31_page_cache #(.NUM_PAGES(NUM_FAST_PAGES), .BASE(24'h400000), .PAGE_NUM_BITS(9),  .WRITABLE(1'b1),
+                    .FETCH_PORT(1'b1), .FETCH_MAP(2), .WAYS(4)) u_fast (
+      .clk(clk), .ce(ce), .rst(rst),
+      .req_valid(req_valid && is_fast), .req_write(req_write), .req_fetch(req_fetch), .req_addr(req_addr),
+      .req_wdata(req_wdata),
+      .req_accept(fast_acc), .rsp_valid(fast_rspv), .rsp_fast(fast_fast), .rsp_rdata(fast_rdata),
+      .busy_pause(fast_pause),
+      .f_valid(f_valid && f_is_fast), .f_addr(f_addr), .f_hit(fast_f_hit), .f_rdata(fast_f_rdata),
+      .f_stale(fast_f_stale),
+      .sd_burst(fast_sd_burst), .sd_req(fast_sd_req), .sd_we(fast_sd_we), .sd_addr(fast_sd_addr), .sd_wdata(fast_sd_wdata),
+      .sd_ack(ack_fast), .sd_rdata(sd_rdata),
+      .stat_hits(), .stat_misses(), .stat_pause_clocks());
+
    logic        rom_acc, rom_rspv, rom_fast, rom_pause;  logic [31:0] rom_rdata;
    logic        rom_sd_burst, rom_sd_req, rom_sd_we;  logic [23:0] rom_sd_addr;  logic [31:0] rom_sd_wdata;
    logic        rom_f_hit_unused, rom_f_stale_unused;  logic [31:0] rom_f_rdata_unused;
    c31_page_cache #(.NUM_PAGES(NUM_ROM_PAGES), .BASE(24'hc00000), .PAGE_NUM_BITS(14), .WRITABLE(1'b0),
-                    .FETCH_PORT(1'b0)) u_rom (
+                    .FETCH_PORT(1'b0), .WAYS(4)) u_rom (
       .clk(clk), .ce(ce), .rst(rst),
       .req_valid(req_valid && is_rom), .req_write(req_write), .req_fetch(1'b0), .req_addr(req_addr),
       .req_wdata(req_wdata),
@@ -136,8 +157,9 @@ module c31_memory_p3 #(
    end
    always_ff @(posedge clk) iram_f_rdata <= iram[f_addr[10:0]];
 
-   // ================= top FSM: internal / cmosprot / SDRAM-direct(fast+CMOS) / ext =====
-   localparam [2:0] T_IDLE=3'd0, T_SIMPLE_RD=3'd1, T_SDD=3'd2, T_EXT=3'd3, T_ZERO_RD=3'd4, T_EXT_RSP=3'd5;
+   // ================= top FSM: internal / cmosprot / SDRAM-direct(CMOS) / ext / posted 0x600000 =====
+   localparam [2:0] T_IDLE=3'd0, T_SIMPLE_RD=3'd1, T_SDD=3'd2, T_EXT=3'd3, T_ZERO_RD=3'd4, T_EXT_RSP=3'd5,
+                    T_EXT_POST=3'd6;
    // 2026-09-22 ladder rung 4a': external READ data is registered (T_EXT captures, T_EXT_RSP answers) so the
    // board's address decode and response mux never chain into the core's operand registers in one clock.
    logic [31:0] ext_rdata_q;
@@ -149,7 +171,7 @@ module c31_memory_p3 #(
    logic [31:0] top_wdata_q;
    logic top_write_q;
 
-   wire fast_rsp_now = main_fast || rom_fast || (tstate == T_SIMPLE_RD);
+   wire fast_rsp_now = main_fast || fast_fast || rom_fast || (tstate == T_SIMPLE_RD);
    wire top_take_new = (tstate == T_IDLE) || (tstate == T_SIMPLE_RD);
 
    logic        sdd_req, sdd_we;  logic [23:0] sdd_addr;  logic [31:0] sdd_wdata;
@@ -177,6 +199,10 @@ module c31_memory_p3 #(
          end else if (is_sddirect) begin
             if (cmos_wr_blocked) top_acc = 1'b1;
             else top_pause = 1'b1;
+         end else if (is_vunit_stage) begin
+            // v0.2.0 (ΠΑΥΛΙΔΗΣ ΑΠΟΣΤΟΛΟΣ): 1-cycle posted accept for V-unit staging writes (0x600000);
+            // drains in T_EXT_POST during the next clock (e.g. S_RETIRE) before any subsequent ext access.
+            top_acc = 1'b1;
          end else if (is_ext) begin
             top_pause = 1'b1;
          end
@@ -192,7 +218,12 @@ module c31_memory_p3 #(
          end
          T_EXT: begin
             ext_valid = 1'b1;
+            top_pause = 1'b1;
             if (ext_ready && top_write_q) top_acc = 1'b1;          // writes complete here; reads answer in T_EXT_RSP
+         end
+         T_EXT_POST: begin
+            ext_valid = 1'b1;
+            if (req_valid && (is_internal || is_cmosprot || is_sddirect || is_ext)) top_pause = 1'b1;
          end
          T_EXT_RSP: begin top_acc = 1'b1; top_rspv = 1'b1; top_rdata = ext_rdata_q; end
          T_ZERO_RD: begin top_rspv = 1'b1; top_rdata = 0; end
@@ -214,12 +245,14 @@ module c31_memory_p3 #(
                else if (is_cmosprot && req_write) nvram_protected <= ((req_wdata & 32'hc00) != 32'hc00);
                else if (is_cmosprot && !req_write && !fast_rsp_now) tstate <= T_ZERO_RD;
                else if (is_sddirect && !cmos_wr_blocked) tstate <= T_SDD;
+               else if (is_vunit_stage) tstate <= T_EXT_POST;
                else if (is_ext && !fast_rsp_now) tstate <= T_EXT;
             end
          end else begin
             unique case (tstate)
                T_SDD: if (ack_sdd) tstate <= T_IDLE;
                T_EXT: if (ext_ready) begin ext_rdata_q <= ext_rdata; tstate <= top_write_q ? T_IDLE : T_EXT_RSP; end
+               T_EXT_POST: if (ext_ready) tstate <= T_IDLE;
                T_EXT_RSP: tstate <= T_IDLE;
                default: tstate <= T_IDLE;
             endcase
@@ -228,27 +261,33 @@ module c31_memory_p3 #(
    end
 
    // ================= fetch port =================
-   logic f_src_int_q, f_rsp_q, iram_f_stale_q;
-   always_comb f_accept = f_valid && (f_is_internal || main_f_hit);
+   localparam [1:0] FSRC_MAIN = 2'd0, FSRC_IRAM = 2'd1, FSRC_FAST = 2'd2;
+   logic [1:0] f_src_q;
+   logic       f_rsp_q, iram_f_stale_q;
+   always_comb f_accept = f_valid && (f_is_internal || main_f_hit || fast_f_hit);
    always_ff @(posedge clk) begin
       if (rst) begin
-         f_src_int_q <= 1'b0; f_rsp_q <= 1'b0; iram_f_stale_q <= 1'b0;
+         f_src_q <= FSRC_MAIN; f_rsp_q <= 1'b0; iram_f_stale_q <= 1'b0;
          stat_fetch_accepts <= 64'd0; stat_fetch_rejects <= 64'd0; stat_fetch_stale <= 64'd0;
       end else if (ce) begin
          f_rsp_q        <= f_accept;
-         f_src_int_q    <= f_is_internal;
+         f_src_q        <= f_is_internal ? FSRC_IRAM : (f_is_fast ? FSRC_FAST : FSRC_MAIN);
          iram_f_stale_q <= f_valid && f_is_internal && iram_we && (iram_waddr == f_addr[10:0]);
          if (f_accept) stat_fetch_accepts <= stat_fetch_accepts + 64'd1;
          else if (f_valid) stat_fetch_rejects <= stat_fetch_rejects + 64'd1;
-         if (f_rsp_q && (f_src_int_q ? iram_f_stale_q : main_f_stale)) stat_fetch_stale <= stat_fetch_stale + 64'd1;
+         if (f_rsp_q && ((f_src_q == FSRC_IRAM) ? iram_f_stale_q :
+                         (f_src_q == FSRC_FAST) ? fast_f_stale   : main_f_stale))
+            stat_fetch_stale <= stat_fetch_stale + 64'd1;
       end
    end
    always_comb begin
-      f_rdata     = f_src_int_q ? iram_f_rdata : main_f_rdata;
-      f_rsp_valid = f_rsp_q && !(f_src_int_q ? iram_f_stale_q : main_f_stale);
+      f_rdata     = (f_src_q == FSRC_IRAM) ? iram_f_rdata :
+                    (f_src_q == FSRC_FAST) ? fast_f_rdata : main_f_rdata;
+      f_rsp_valid = f_rsp_q && !((f_src_q == FSRC_IRAM) ? iram_f_stale_q :
+                                 (f_src_q == FSRC_FAST) ? fast_f_stale   : main_f_stale);
    end
 
-   // ================= SDRAM port arbitration (unchanged from C2/P2) ========
+   // ================= SDRAM port arbitration (4 owners: MAIN, FAST, ROM, SDD) ========
    always_comb begin
       grant = OWN_MAIN; grant_valid = 1'b1;
       if (sd_cool) begin
@@ -257,6 +296,8 @@ module c31_memory_p3 #(
          grant = sd_owner;
       end else if (main_sd_req) begin
          grant = OWN_MAIN;
+      end else if (fast_sd_req) begin
+         grant = OWN_FAST;
       end else if (rom_sd_req) begin
          grant = OWN_ROM;
       end else if (sdd_req) begin
@@ -268,7 +309,8 @@ module c31_memory_p3 #(
       if (grant_valid) begin
          unique case (grant)
             OWN_MAIN: begin sd_burst = main_sd_burst; sd_req = main_sd_req; sd_we = main_sd_we; sd_addr = main_sd_addr; sd_wdata = main_sd_wdata; end
-            OWN_ROM:  begin sd_burst = rom_sd_burst; sd_req = rom_sd_req;  sd_we = rom_sd_we;  sd_addr = rom_sd_addr;  sd_wdata = rom_sd_wdata;  end
+            OWN_FAST: begin sd_burst = fast_sd_burst; sd_req = fast_sd_req; sd_we = fast_sd_we; sd_addr = fast_sd_addr; sd_wdata = fast_sd_wdata; end
+            OWN_ROM:  begin sd_burst = rom_sd_burst;  sd_req = rom_sd_req;  sd_we = rom_sd_we;  sd_addr = rom_sd_addr;  sd_wdata = rom_sd_wdata;  end
             OWN_SDD:  begin sd_req = sdd_req;     sd_we = sdd_we;     sd_addr = sdd_addr;     sd_wdata = sdd_wdata;     end
             default: ;
          endcase
@@ -292,18 +334,19 @@ module c31_memory_p3 #(
       end
    end
 
-   // ================= data accept / response / pause mux (unchanged from P2) =================
+   // ================= data accept / response / pause mux =================
    always_comb begin
       if (is_main)      begin req_accept = main_acc; guest_pause = main_pause; end
+      else if (is_fast) begin req_accept = fast_acc; guest_pause = fast_pause; end
       else if (is_rom)  begin req_accept = rom_acc;  guest_pause = rom_pause;  end
       else              begin req_accept = top_acc;  guest_pause = top_pause;  end
-      rsp_valid = main_rspv || rom_rspv || top_rspv;
-      rsp_rdata = main_rspv ? main_rdata : (rom_rspv ? rom_rdata : top_rdata);
+      rsp_valid = main_rspv || fast_rspv || rom_rspv || top_rspv;
+      rsp_rdata = main_rspv ? main_rdata : (fast_rspv ? fast_rdata : (rom_rspv ? rom_rdata : top_rdata));
    end
 
 `ifndef SYNTHESIS
-   always @(posedge clk) if (!rst && ce && ((main_rspv + rom_rspv + top_rspv) > 1))
-      $display("C31_MEMORY_P3_ASSERT two responses in one clock main=%0d rom=%0d top=%0d", main_rspv, rom_rspv, top_rspv);
+   always @(posedge clk) if (!rst && ce && (({2'b0, main_rspv} + {2'b0, fast_rspv} + {2'b0, rom_rspv} + {2'b0, top_rspv}) > 3'd1))
+      $display("C31_MEMORY_P3_ASSERT two responses in one clock main=%0d fast=%0d rom=%0d top=%0d", main_rspv, fast_rspv, rom_rspv, top_rspv);
 `endif
 endmodule
 `default_nettype wire

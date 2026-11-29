@@ -8,9 +8,10 @@
 // With f_valid held low and bus_fetch = 0 this is exactly c31_memory.sv.
 `default_nettype none
 module c31_memory_fp #(
-   parameter integer READ_OVERLAP = 0,
+   parameter integer READ_OVERLAP   = 0,
    parameter integer NUM_MAIN_PAGES = 128,   // ladder rung 3c
-   parameter integer NUM_ROM_PAGES  = 16,    // ladder rung 1b
+   parameter integer NUM_FAST_PAGES = 64,    // v0.2.0: 64 KB Fast RAM cache
+   parameter integer NUM_ROM_PAGES  = 32,    // v0.2.0: 32 KB ROM cache
    parameter integer CMOS_WORDS     = 8192,
    parameter integer CMOS_ABITS     = 13
 )(
@@ -86,8 +87,8 @@ module c31_memory_fp #(
       end
    end
 
-   c31_memory_p3 #(.NUM_MAIN_PAGES(NUM_MAIN_PAGES), .NUM_ROM_PAGES(NUM_ROM_PAGES),
-                   .CMOS_WORDS(CMOS_WORDS), .CMOS_ABITS(CMOS_ABITS)) u_p3 (
+   c31_memory_p3 #(.NUM_MAIN_PAGES(NUM_MAIN_PAGES), .NUM_FAST_PAGES(NUM_FAST_PAGES),
+                   .NUM_ROM_PAGES(NUM_ROM_PAGES), .CMOS_WORDS(CMOS_WORDS), .CMOS_ABITS(CMOS_ABITS)) u_p3 (
       .clk(clk), .ce(ce), .rst(rst),
       .req_valid(p_req_valid), .req_write(bus_write && !advance_read && !start_read), .req_fetch(bus_fetch && !bus_write && !advance_read && !start_read), .req_addr(next_addr),
       .req_wdata(bus_wdata),

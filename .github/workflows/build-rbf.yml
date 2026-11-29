@@ -11,9 +11,9 @@ on:
         required: false
         default: '1'
       version:
-        description: 'Έκδοση πακέτου (π.χ. v0.1.0)'
+        description: 'Έκδοση πακέτου (π.χ. v0.2.0)'
         required: false
-        default: 'v0.1.0'
+        default: 'v0.2.0'
   push:
     branches:
       - main
@@ -33,7 +33,7 @@ jobs:
 
       - name: Prepare Build Identity & Parallelism
         run: |
-          sed -i "s/^set_global_assignment -name NUM_PARALLEL_PROCESSORS .*/set_global_assignment -name NUM_PARALLEL_PROCESSORS 4/" quartus/gm1.qsf
+          sed -i "s/^set_global_assignment -name NUM_PARALLEL_PROCESSORS .*/set_global_assignment -name NUM_PARALLEL_PROCESSORS 2/" quartus/gm1.qsf
           STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
           SHA_SHORT="$(git rev-parse --short=8 HEAD)"
           printf '// gm1 cloud build id for %s (%s)\n`define CUSA_ENGINEERING_BUILD_ID 128'\''ha9100001%08x%s00000001\n' \
@@ -110,7 +110,7 @@ jobs:
         if: success()
         run: |
           DATE="$(date -u +%Y%m%d)"
-          VER="${{ github.event.inputs.version || 'v0.1.0' }}"
+          VER="${{ github.event.inputs.version || 'v0.2.0' }}"
           PKG="MidwayVUnit-MiSTer-${VER}"
           mkdir -p "dist/${PKG}/_Arcade/cores" "dist/${PKG}/reports"
           cp quartus/output_files/gm1.rbf "dist/${PKG}/_Arcade/cores/midway_vunit_${DATE}.rbf"
